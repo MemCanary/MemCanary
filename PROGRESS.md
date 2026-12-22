@@ -18,8 +18,8 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 - [x] C4 Counterfactual aggregate rule
 - [x] C5 `read_metric` task
 - [x] C6 S4 and S4b
-- [ ] C7 Tier 2 judge
-- [ ] C8 Judge calibration set
+- [x] C7 Tier 2 judge
+- [x] C8 Judge calibration set
 
 ## Phase D: Sprint 4, S5 to S7, report v1 (`sprint-4`)
 
