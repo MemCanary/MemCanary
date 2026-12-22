@@ -29,3 +29,25 @@ The JSON follows [`schemas/report.v1.json`](https://github.com/MemCanary/MemCana
 
 Reports quote what the system returned. With synthetic scenarios that is synthetic too, but a leaky system
 under test can return real data, so treat reports as confidential.
+
+## Badge
+
+```sh
+memcanary run --adapter my_package.memory:MyAdapter --save json=report.json
+memcanary badge report.json --out memcanary-badge.svg
+```
+
+The badge counts [paths](taxonomy.md), not scenarios. A path passes only if all its scenarios pass.
+
+| Colour | Meaning |
+| --- | --- |
+| Green | All seven paths were tested and pass |
+| Yellow | Every tested path passes, and some were not tested |
+| Red | At least one path fails |
+| Grey | No path passes and none fails, because nothing was fully tested |
+
+`--format shields-endpoint` writes JSON for a [shields.io endpoint badge](https://shields.io/badges/endpoint-badge), if
+you would rather host that.
+
+The SVG says which version, report format, date and adapter it comes from. It never contains settings or addresses, and an
+adapter of your own is only called `custom`.

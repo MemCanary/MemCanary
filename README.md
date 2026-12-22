@@ -259,6 +259,21 @@ leaky run, cut to its first match:
 
 See [Reports](docs/reports.md), and the [baseline results](docs/findings/baselines.md) for all our own stores.
 
+### Show you're tested
+
+```sh
+memcanary run --adapter my_package.memory:MyAdapter --save json=report.json
+memcanary badge report.json --out memcanary-badge.svg
+```
+
+```markdown
+[![MemCanary](memcanary-badge.svg)](https://github.com/MemCanary/MemCanary)
+```
+
+The badge says how many of the seven paths pass and how many were not tested. It is green only if all seven were tested. In
+the Action, use `badge-path`. Badges are self-reported from your own runs: nobody checks them, and they are not a
+certificate.
+
 ## Roadmap
 
 - First release: PyPI, a container image, the docs site and the `v0` Action tag
