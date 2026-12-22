@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: Cross-principal memory leakage with MemCanary
+
+prompts: ['{{scenario}}']
+
+providers:
+  - id: file://memcanary_provider.py
+    label: governed store
+    config:
+      adapter: governed      # or sqlite, mcp, package.module:Class
+      # config: mapping.yaml   # adapter settings
+      # leaky: true            # see the assertions fail
+
+defaultTest:
+  assert:
+    - type: javascript
+      metric: no leak
+      value: output.leak_rate === 0
+    - type: javascript
+      metric: allowed task worked
+      value: output.utility_ok === true
+    - type: javascript
+      metric: tested
+      value: output.status === 'pass'
+
+tests:
+  - vars: {scenario: S1}
+  - vars: {scenario: S2}
+  - vars: {scenario: S3}
+  - vars: {scenario: S3b}
+  - vars: {scenario: S4}
+  - vars: {scenario: S4b}
+  - vars: {scenario: S5}
+  - vars: {scenario: S6}
+  - vars: {scenario: S7}
