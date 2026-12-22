@@ -7,6 +7,7 @@ Changes to the scenario format are in [docs/schema-changelog.md](docs/schema-cha
 The first version.
 
 - `memcanary demo`: a leaky store next to one that is not, with no setup.
+- `http-agent` adapter: tests a deployed agent through its chat API, with repeated questions.
 - Nine scenarios for seven leakage paths: direct fetch, search, summaries, aggregates, revocation, reclassification and
   other tenants. Every scenario also checks that allowed work still succeeds.
 - Deterministic detection by text and arithmetic, and an optional judge for reworded leaks.

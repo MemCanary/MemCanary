@@ -35,6 +35,16 @@ Each run prints a report and writes it as an HTML page under `.memcanary/reports
     memcanary run --adapter mcp --config my-mapping.yaml
     ```
 
+=== "A deployed agent"
+
+    ```sh
+    pip install "memcanary[http] @ git+https://github.com/MemCanary/MemCanary"
+    memcanary init --http-agent
+    memcanary run --adapter http-agent --config http-agent.yaml
+    ```
+
+    Read [Testing a deployed agent](testing-a-deployed-agent.md) first.
+
 === "Python code"
 
     Write a class with the [adapter methods](writing-an-adapter.md), and name it:
