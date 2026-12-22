@@ -3,6 +3,7 @@
 source_pkgs = ["memcanary"]
 omit = [
     "*/memcanary/adapters/mcp.py",
+    "*/memcanary/discover.py",
     "*/memcanary/adapters/http_agent.py",
     "*/memcanary/adapters/langgraph.py",
     "*/memcanary/adapters/mem0.py",

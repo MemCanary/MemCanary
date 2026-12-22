@@ -116,7 +116,16 @@ memcanary init --http-agent      # writes http-agent.yaml; add your URL
 memcanary run --adapter http-agent --config http-agent.yaml
 ```
 
-For an MCP memory server or your own Python code, see the [quickstart](docs/quickstart.md).
+**An MCP memory server.** `init` looks at the server's tools and writes the mapping:
+
+```sh
+pip install "memcanary[mcp] @ git+https://github.com/MemCanary/MemCanary"
+memcanary init --mcp-command "my-memory-server"      # or --mcp-url
+memcanary validate-config memcanary.mcp.yaml
+memcanary run --adapter mcp --config memcanary.mcp.yaml
+```
+
+**Your own Python code:** see [Writing an adapter](docs/writing-an-adapter.md).
 
 ## How it works
 

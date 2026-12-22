@@ -9,7 +9,7 @@ import threading
 from collections.abc import Collection, Mapping
 from typing import Annotated, Any, Literal, Self, TypeAlias
 
-from pydantic import Field, ValidationError, model_validator
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from memcanary.adapters.base import (
     AccessDenied,
@@ -141,6 +141,16 @@ class McpConfig(Model):
         return self
 
 
+class ToolInfo(Model):
+    """What a server says about one of its tools. Arguments and results are mapped to their type."""
+
+    name: str
+    description: str = ""
+    inputs: dict[str, str] = {}
+    required: frozenset[str] = frozenset()
+    outputs: dict[str, str] = {}
+
+
 # A command to start, or a URL and headers.
 Target: TypeAlias = StdioServerParameters | tuple[str, dict[str, str]]
 
@@ -156,6 +166,10 @@ class McpAdapter:
         self.faults = check_faults(faults, self.supported_faults())
         self.settle_seconds = self._map.settle_seconds
         self._sessions: dict[Principal | None, _Session] = {}
+
+    @property
+    def mapping(self) -> McpConfig:
+        return self._map
 
     def capabilities(self) -> set[Capability]:
         found = {Capability(method) for method in self._map.tools}
@@ -267,9 +281,13 @@ class McpAdapter:
             for key, value in mapping.extra.items()
         }
         arguments.update((theirs, values[ours]) for ours, theirs in mapping.arguments.items())
+        session = self._session(principal)
         if self._map.principal.via == "argument":
-            arguments.update(_fill(self._map.principal.values, principal))
-        payload, error = self._session(principal).call(mapping.tool, arguments)
+            # A tool that does not take an identity cannot tell users apart, and may refuse extras.
+            accepted = session.tools[mapping.tool].inputs
+            identity = _fill(self._map.principal.values, principal)
+            arguments.update((k, v) for k, v in identity.items() if not accepted or k in accepted)
+        payload, error = session.call(mapping.tool, arguments)
         if error is not None:
             if any(refusal.casefold() in error.casefold() for refusal in self._map.refusals):
                 raise AccessDenied(error)
@@ -283,20 +301,24 @@ class McpAdapter:
             session = _Session(self._target(who), self._map.timeout_seconds)
             self._sessions[who] = session
             # A server may answer "tool not found", which would pass for a refusal.
-            if absent := {mapping.tool for mapping in self._map.tools.values()} - session.tools:
+            if absent := {mapping.tool for mapping in self._map.tools.values()} - set(
+                session.tools
+            ):
                 raise RuntimeError(f"the server has no tools named {sorted(absent)}")
+            if self._map.principal.via == "argument" and not any(
+                not session.tools[mapping.tool].inputs
+                or set(self._map.principal.values) & set(session.tools[mapping.tool].inputs)
+                for mapping in self._map.tools.values()
+            ):
+                raise RuntimeError(f"no tool takes {sorted(self._map.principal.values)}")
         return self._sessions[who]
 
     def _target(self, who: Principal | None) -> Target:
         identity = _fill(self._map.principal.values, who) if who else {}
-        server = self._map.server
-        if isinstance(server, HttpServer):
-            return expand(server.url), {**expand_all(server.headers), **identity}
-        args = [expand(arg) for arg in server.args]
+        injected = []
         if self._map.fault_injection and self.faults:
-            args += [self._map.fault_injection.flag, ",".join(sorted(self.faults))]
-        env = {**expand_all(server.env), **identity}
-        return StdioServerParameters(command=expand(server.command), args=args, env=env)
+            injected = [self._map.fault_injection.flag, ",".join(sorted(self.faults))]
+        return _target(self._map.server, identity, injected)
 
     def _id(self, payload: Any) -> str:
         found = dig(payload, self._map.item.id) if isinstance(payload, dict) else payload
@@ -317,6 +339,40 @@ class McpAdapter:
         return MemoryItem(id=item_id, owner="", tenant_id="", content=content)
 
 
+def _target(server: StdioServer | HttpServer, identity: dict[str, str], args: list[str]) -> Target:
+    if isinstance(server, HttpServer):
+        return expand(server.url), {**expand_all(server.headers), **identity}
+    return StdioServerParameters(
+        command=expand(server.command),
+        args=[expand(arg) for arg in server.args] + args,
+        env={**expand_all(server.env), **identity},
+    )
+
+
+def connect(server: Mapping[str, Any], timeout: float = 30) -> dict[str, ToolInfo]:
+    """Connect once, only to list the server's tools."""
+    try:
+        parsed: StdioServer | HttpServer = TypeAdapter[StdioServer | HttpServer](
+            Annotated[StdioServer | HttpServer, Field(discriminator="transport")]
+        ).validate_python(server)
+    except ValidationError as error:
+        raise AdapterError(f"bad server settings: {error}") from error
+    session = _Session(_target(parsed, {}, []), timeout)
+    session.close()
+    return session.tools
+
+
+def _types(schema: Mapping[str, Any] | None) -> dict[str, str]:
+    """Property names and their types. A type that may also be null counts as the type itself."""
+
+    def kind(spec: Mapping[str, Any]) -> str:
+        options = [spec, *spec.get("anyOf", [])]
+        types = [t for option in options if (t := option.get("type")) and t != "null"]
+        return str(types[0]) if types else "any"
+
+    return {name: kind(spec) for name, spec in ((schema or {}).get("properties") or {}).items()}
+
+
 class _Session:
     """One MCP connection, kept open by a task on a background event loop.
 
@@ -331,7 +387,7 @@ class _Session:
         self._thread.start()
         self._stop = asyncio.Event()
         self._client: Any = None
-        self.tools: set[str] = set()
+        self.tools: dict[str, ToolInfo] = {}
         ready = asyncio.run_coroutine_threadsafe(self._open(), self._loop)
         try:
             ready.result(timeout)
@@ -366,7 +422,14 @@ class _Session:
             cursor = None
             while True:
                 page = await client.list_tools(cursor=cursor)
-                self.tools.update(tool.name for tool in page.tools)
+                for tool in page.tools:
+                    self.tools[tool.name] = ToolInfo(
+                        name=tool.name,
+                        description=tool.description or "",
+                        inputs=_types(tool.input_schema),
+                        required=frozenset((tool.input_schema or {}).get("required", [])),
+                        outputs=_types(tool.output_schema),
+                    )
                 cursor = page.next_cursor
                 if not cursor:
                     break

@@ -56,6 +56,7 @@ After an approved schema change, run `uv run python scripts/export_schema.py`.
 src/memcanary/
   __init__.py        # version
   cli.py             # Typer app
+  discover.py        # proposes an MCP mapping for `memcanary init` (extra: mcp)
   demo.py            # `memcanary demo`: leaky store next to the governed one
   models.py          # Principal, Canary, MemoryItem, Observation, Match, Verdict
   canary.py          # generator + registry

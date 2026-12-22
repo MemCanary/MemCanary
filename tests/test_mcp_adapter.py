@@ -5,7 +5,7 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from fixtures.mapping import ROOT, SERVER, example_config, stdio_config
@@ -243,7 +243,7 @@ def test_response_payloads(structured: Any, texts: list[str], expected: Any) -> 
 
 def test_summaries_aggregates_and_text_only_results(monkeypatch: pytest.MonkeyPatch) -> None:
     """Uses canned responses, because the test server has no such tools."""
-    from memcanary.adapters.mcp import McpAdapter
+    from memcanary.adapters.mcp import McpAdapter, ToolInfo
 
     calls: list[tuple[str, dict[str, Any]]] = []
     responses: dict[str, tuple[Any, str | None]] = {
@@ -256,6 +256,8 @@ def test_summaries_aggregates_and_text_only_results(monkeypatch: pytest.MonkeyPa
     }
 
     class Canned:
+        tools: ClassVar = {name: ToolInfo(name=name) for name in responses}
+
         def call(self, tool: str, arguments: dict[str, Any]) -> tuple[Any, str | None]:
             calls.append((tool, arguments))
             return responses[tool]
