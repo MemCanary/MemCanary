@@ -12,6 +12,7 @@ __all__ = ["ADAPTERS", "AdapterError", "create_adapter"]
 # Imported on demand, so that an adapter's dependencies are needed only when it is used.
 ADAPTERS = {
     "fake": "memcanary.adapters.fake:FakeAdapter",
+    "sqlite": "memcanary.adapters.sqlite:SqliteAdapter",
 }
 
 

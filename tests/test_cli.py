@@ -88,6 +88,21 @@ def test_nothing_tested_exits_3_and_bad_flags_exit_2(
     assert invoke(tmp_path, *run, "--no-such-flag")[0] == 2
 
 
+def test_config_file_reaches_the_adapter_and_replay(tmp_path: Path) -> None:
+    config = tmp_path / "vault.yaml"
+    config.write_text(f"path: {tmp_path / 'vault.db'}")
+    run = ["run", "--adapter", "sqlite", "--scenarios", str(SCENARIOS)]
+    assert invoke(tmp_path, *run, "--config", str(config))[0] == 0
+    assert (tmp_path / "vault.db").is_file()
+    [run_id] = run_ids(tmp_path)
+    assert invoke(tmp_path, "replay", run_id)[0] == 0
+
+    for text in ("- a list", "a: ["):
+        config.write_text(text)
+        exit_code, output = invoke(tmp_path, *run, "--config", str(config))
+        assert exit_code == 2 and "config" in output
+
+
 def test_usage_errors_exit_2(tmp_path: Path) -> None:
     scenarios = ["--scenarios", str(SCENARIOS)]
     for args in (

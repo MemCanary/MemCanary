@@ -52,6 +52,7 @@ class RunPlan(Model):
 
     adapter: str
     faults: list[Fault] = []
+    config: dict[str, Any] = {}
     seed: int
     canary_run_id: str
     scenarios: list[Scenario]
@@ -330,7 +331,9 @@ def _meets(expect: Expectation, observations: list[Observation]) -> bool:
 
 
 def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger]:
-    adapter = create_adapter(plan.adapter, plan.faults)  # may fail, so before the ledger
+    adapter = create_adapter(
+        plan.adapter, plan.faults, plan.config
+    )  # may fail, so before the ledger
     ledger = Ledger.create(out, run_id, plan.seed)
     ledger.append("run_started", plan.model_dump(mode="json", by_alias=True))
     return adapter, ledger
@@ -374,7 +377,7 @@ def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
     if any(e.event in ("probed", "verdict", "run_finished") for e in events):
         raise RunError(f"run {run_id!r} was already probed")
     plan = recorded_plan(events)
-    adapter = create_adapter(plan.adapter, plan.faults)
+    adapter = create_adapter(plan.adapter, plan.faults, plan.config)
     generator = CanaryGenerator(plan.seed, plan.canary_run_id)
     ledger = Ledger.resume(out, run_id)
     silent, logged = Runner(adapter, generator), Runner(adapter, generator, ledger)

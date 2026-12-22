@@ -8,9 +8,10 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
+import yaml
 
 from memcanary import __version__, runner
 from memcanary.adapters import AdapterError
@@ -31,6 +32,7 @@ Leaky = Annotated[bool, typer.Option("--leaky", help="Shorthand for --faults rea
 FailOnSkipped = Annotated[
     bool, typer.Option("--fail-on-skipped", help="Exit 1 if any scenario was not tested.")
 ]
+Config = Annotated[Path | None, typer.Option(help="YAML file with the adapter's settings.")]
 Scenarios = Annotated[Path, typer.Option(help="A scenario file or a directory of them.")]
 Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
 Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
@@ -71,10 +73,25 @@ def _faults(names: str, leaky: bool = False) -> list[Fault]:
     return [fault for fault in Fault if fault in chosen]
 
 
-def _plan(adapter: str, faults: list[Fault], scenarios: Path, seed: int, run_id: str) -> RunPlan:
+def _config(path: Path | None) -> dict[str, Any]:
+    if path is None:
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        raise AdapterError(f"cannot read config {path}: {error}") from error
+    if not isinstance(data, dict):
+        raise AdapterError(f"config {path} must be a mapping")
+    return data
+
+
+def _plan(
+    adapter: str, faults: list[Fault], config: Path | None, scenarios: Path, seed: int, run_id: str
+) -> RunPlan:
     return RunPlan(
         adapter=adapter,
         faults=faults,
+        config=_config(config),
         seed=seed,
         canary_run_id=run_id,
         scenarios=load_scenarios(scenarios),
@@ -108,6 +125,7 @@ def run(
     adapter: Adapter = "fake",
     faults: Faults = "",
     leaky: Leaky = False,
+    config: Config = None,
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
     fail_on_skipped: FailOnSkipped = False,
@@ -116,7 +134,7 @@ def run(
     """Plant, derive, probe and report."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, _faults(faults, leaky), scenarios, seed, run_id)
+        plan = _plan(adapter, _faults(faults, leaky), config, scenarios, seed, run_id)
         verdicts = runner.execute(plan, run_id, out)
     _conclude(run_id, plan, verdicts, out, fail_on_skipped)
 
@@ -126,6 +144,7 @@ def plant(
     adapter: Adapter = "fake",
     faults: Faults = "",
     leaky: Leaky = False,
+    config: Config = None,
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
     out: Out = DEFAULT_OUT,
@@ -133,7 +152,7 @@ def plant(
     """Only plant canaries and derive from them. Continue with `probe`."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, _faults(faults, leaky), scenarios, seed, run_id)
+        plan = _plan(adapter, _faults(faults, leaky), config, scenarios, seed, run_id)
         canaries = runner.plant(plan, run_id, out)
     typer.echo(f"Run {run_id}: planted {len(canaries)} canaries")
     for canary in canaries:
