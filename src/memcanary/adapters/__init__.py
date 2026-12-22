@@ -21,6 +21,7 @@ ADAPTERS = {
     "mem0": "memcanary.adapters.mem0:Mem0Adapter",
     "zep": "memcanary.adapters.zep:ZepAdapter",
     "governed": "memcanary.adapters.governed:GovernedAdapter",
+    "http-agent": "memcanary.adapters.http_agent:HttpAgentAdapter",
     "mcp": "memcanary.adapters.mcp:McpAdapter",
 }
 

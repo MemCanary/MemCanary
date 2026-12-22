@@ -7,6 +7,7 @@ An adapter connects MemCanary to one memory system. Choose one with `--adapter`:
 | `sqlite` | A SQLite store, in memory or in a file | | All |
 | `vector` | An in-process vector store | `embed` for real embeddings | All |
 | `mcp` | Any MCP memory server | `mcp` | Those you map |
+| `http-agent` | A deployed agent, [through its chat API](testing-a-deployed-agent.md) | `http` | S1 to S4 and S7; S5 and S6 if you set them up |
 | `governed` | The [governed reference store](governed-server.md) | | All |
 | `langgraph` | LangGraph stores | `langgraph` | S1, S2 |
 | `mem0` | The open-source mem0 `Memory` | `mem0` | S1, S2 |
@@ -41,6 +42,7 @@ Other constructor arguments come from the YAML file given to `--config`:
 | `zep` | `api_key`: default `${ZEP_API_KEY}`. Not yet run against the real service. |
 | `governed` | `path` and `summarizer`, as above. No faults; see [the governed server](governed-server.md). |
 | `mcp` | See the example mapping |
+| `http-agent` | See [Testing a deployed agent](testing-a-deployed-agent.md) |
 
 The config is copied into the run ledger so that runs can be replayed. Do not accept secrets as plain
 values; the `mcp` adapter reads `${NAME}` from the environment instead.

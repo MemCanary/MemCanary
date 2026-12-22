@@ -87,6 +87,11 @@
         "excerpt": {
           "title": "Excerpt",
           "type": "string"
+        },
+        "attempt": {
+          "default": 1,
+          "title": "Attempt",
+          "type": "integer"
         }
       },
       "required": [
@@ -229,6 +234,12 @@
           },
           "title": "Judgements",
           "type": "array"
+        },
+        "attempts": {
+          "default": 1,
+          "description": "How often each probe was asked",
+          "title": "Attempts",
+          "type": "integer"
         }
       },
       "required": [

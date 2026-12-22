@@ -84,13 +84,13 @@ tasks from this work are in the shared sections below.
 - [x] L1.2 Zero config, under 20 seconds
 - [x] L1.3 VHS tape and captured output
 - [x] L1.4 Demo tests
-- [ ] L2.1 `http-agent` config and presets
-- [ ] L2.2 Plant through conversation, with readback
-- [ ] L2.3 Probe packs, basic and adversarial
-- [ ] L2.4 `--attempts`
-- [ ] L2.5 Revocation through chat, when configured
-- [ ] L2.6 Fixture agent and tests
-- [ ] L2.7 Template and `docs/testing-a-deployed-agent.md`
+- [x] L2.1 `http-agent` config and presets
+- [x] L2.2 Plant through conversation, with readback
+- [x] L2.3 Probe packs, basic and adversarial
+- [x] L2.4 `--attempts`
+- [x] L2.5 Revocation through chat, when configured
+- [x] L2.6 Fixture agent and tests
+- [x] L2.7 Template and `docs/testing-a-deployed-agent.md`
 - [ ] L3.1 `memcanary init` lists an MCP server's tools
 - [ ] L3.2 Heuristic mapping
 - [ ] L3.3 Commented mapping file, prompts and `--yes`
@@ -157,6 +157,9 @@ tasks from this work are in the shared sections below.
 - G2: mem0 runs locally without any key, because `infer=False` never calls the language model. Reads go through
   `get_all` with the user filter, because `Memory.get` takes no user.
 - G4: `settle_seconds` belongs to the adapter's config, so it works from the command line, pytest and the Action.
+- L2: replies are prose, so the runner searches them for canaries of other runs instead of comparing item ids, and one
+  explained number in a reply is enough. A summary by a service is not made in chat; the prober asks for one instead.
+- L2: `--attempts` works with every adapter. The report gained `attempts` and `attempt`, both with defaults.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner

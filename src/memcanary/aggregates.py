@@ -18,6 +18,12 @@ def extract(content: str, field: str) -> float | None:
     return float(found.group(1)) if found else None
 
 
+def numbers(text: str) -> list[float]:
+    """The numbers in a sentence, such as 1,615.60, but not those inside names and codes."""
+    found = re.findall(r"(?<![\w.,-])-?\d+(?:,\d{3})*(?:\.\d+)?(?![\w-])", text)
+    return [float(number.replace(",", "")) for number in found]
+
+
 def compute(function: Function, values: Sequence[float]) -> float | None:
     """The aggregate of the values, or None if there are none."""
     if not values:

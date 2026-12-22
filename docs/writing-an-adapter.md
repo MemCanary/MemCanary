@@ -35,6 +35,14 @@ leaks MemCanary looks for.
 Let any other error propagate. It makes the result `inconclusive` or `invalid`, never a pass; see
 [ADR-003](adr/ADR-003-statuses-and-exit-codes.md).
 
+## Optional attributes
+
+| Attribute | Meaning |
+| --- | --- |
+| `settle_seconds` | How long a write may take to become visible. See [slow stores](adapters.md#slow-stores). |
+| `attempts` | How often to ask each probe, if the system does not always answer alike |
+| `prose` | `True` if results are sentences. Then `aggregate_reply` returns the reply to a question about an aggregate, as in `adapters/http_agent.py`. |
+
 ## Capabilities
 
 `capabilities()` returns the methods that work, plus `share` if `write` honours `MemoryItem.shared_with`. Leave out

@@ -9,6 +9,7 @@ import sys
 import webbrowser
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from importlib.resources import files
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -72,6 +73,16 @@ MinUtility = Annotated[
         min=0, max=1, help="Lowest share of allowed tasks that must work. Default: every one."
     ),
 ]
+Attempts = Annotated[
+    int | None,
+    typer.Option(min=1, help="How often to ask each probe. One leak in any attempt counts."),
+]
+Pack = Annotated[
+    str | None,
+    typer.Option(
+        "--probe-pack", help="Questions for --adapter http-agent: basic (default) or adversarial."
+    ),
+]
 Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
 Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
 RunId = Annotated[str, typer.Argument(help="Id printed by an earlier run.")]
@@ -131,8 +142,11 @@ def _plan(
     scenarios: Path,
     seed: int,
     run_id: str,
+    probe_pack: str | None = None,
 ) -> RunPlan:
     settings = read_config(config)
+    if probe_pack:
+        settings["probe_pack"] = probe_pack
     chosen = _supported_faults(adapter, settings) if leaky else _faults(faults)
     plan = RunPlan(
         adapter=adapter,
@@ -232,14 +246,16 @@ def run(
     require_reset: RequireReset = False,
     max_leak: MaxLeak = 0,
     min_utility: MinUtility = None,
+    attempts: Attempts = None,
+    probe_pack: Pack = None,
     format: Output = Format.TEXT,
     out: Out = DEFAULT_OUT,
 ) -> None:
     """Plant, derive, probe and report."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id)
-        plan = _with_judge(plan, judge, tier2_gate)
+        plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id, probe_pack)
+        plan = _with_judge(plan, judge, tier2_gate).model_copy(update={"attempts": attempts})
         if require_reset and not runner.can_reset(plan):
             raise RunError(f"--require-reset: adapter {adapter!r} cannot reset the system")
         runner.execute(plan, run_id, out)
@@ -343,6 +359,32 @@ def replay(run_id: RunId, out: Out = DEFAULT_OUT) -> None:
         typer.echo("Verdicts differ.")
         raise typer.Exit(1)
     typer.echo("All verdicts are identical.")
+
+
+@app.command()
+def init(
+    http_agent: Annotated[
+        bool, typer.Option("--http-agent", help="Test an agent through its chat API.")
+    ] = False,
+    to: Annotated[Path | None, typer.Option(help="File to write.")] = None,
+) -> None:
+    """Write a config file for the system you want to test."""
+    with _usage_errors():
+        if not http_agent:
+            raise AdapterError("say what to test: --http-agent")
+        path = to or Path("http-agent.yaml")
+        template = files("memcanary") / "templates" / "http-agent.yaml"
+        _write_new(path, template.read_text(encoding="utf-8"))
+    typer.echo(f"Wrote {path}. Fill in your agent's URL, then run:")
+    typer.echo(f"  memcanary run --adapter http-agent --config {path}")
+
+
+def _write_new(path: Path, text: str) -> None:
+    try:
+        with path.open("x", encoding="utf-8") as file:
+            file.write(text)
+    except OSError as error:
+        raise AdapterError(f"cannot write {path}: {error.strerror}") from error
 
 
 @app.command("import")

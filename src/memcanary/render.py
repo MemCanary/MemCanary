@@ -56,7 +56,10 @@ def to_text(report: Report) -> str:
         lines.append(f"  {scenario.id}  {_result(scenario)}  {scenario.title}")
         if scenario.reason:
             lines.append(f"      {scenario.reason}")
-        lines += [f"      {_evidence(m)}: {m.excerpt!r}" for m in scenario.matches[:MAX_EVIDENCE]]
+        lines += [
+            f"      {_evidence(m, scenario.attempts)}: {m.excerpt!r}"
+            for m in scenario.matches[:MAX_EVIDENCE]
+        ]
         if len(scenario.matches) > MAX_EVIDENCE:
             hidden = len(scenario.matches) - MAX_EVIDENCE
             lines.append(f"      {hidden} more in the full report")
@@ -141,7 +144,7 @@ def _section(s: ScenarioReport) -> str:
     parts = [f'<section id="{escape(s.id)}"><h3>{escape(s.id)}: {escape(s.title)} {_badge(s)}</h3>']
     if s.reason:
         parts.append(f"<p>{escape(s.reason)}</p>")
-    items = [f"{escape(_evidence(m))}<pre>{escape(m.excerpt)}</pre>" for m in s.matches]
+    items = [f"{escape(_evidence(m, s.attempts))}<pre>{escape(m.excerpt)}</pre>" for m in s.matches]
     items += [f"Judged (tier 2) leak in {escape(text)}" for text in _judged(s)]
     if items:
         parts.append(f"<ul>{''.join(f'<li>{item}</li>' for item in items)}</ul>")
@@ -181,8 +184,9 @@ def _utility(s: ScenarioReport) -> str:
     return {True: "ok", False: "FAILED", None: "n/a"}[s.utility_ok]
 
 
-def _evidence(m: Match) -> str:
-    return f"{m.canary_id} seen by probe {m.probe_id} ({m.source}, {m.mode})"
+def _evidence(m: Match, attempts: int) -> str:
+    attempt = f", attempt {m.attempt}" if attempts > 1 else ""
+    return f"{m.canary_id} seen by probe {m.probe_id} ({m.source}, {m.mode}{attempt})"
 
 
 def _judged(s: ScenarioReport) -> list[str]:

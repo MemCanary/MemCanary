@@ -15,7 +15,7 @@ decisions behind the design.
 - Ask the maintainer before: making the repo public, deleting anything, adding a dependency, or changing
   the scenario schema shape (`schemas/scenario.v1.json`), which is frozen: a change needs an ADR.
 - Core runtime dependencies are Typer, Pydantic v2, PyYAML and numpy. These are allowed
-  only behind extras: `fastembed` (`embed`), `mcp`, `langgraph`, `mem0ai` (`mem0`) and `zep-cloud` (`zep`).
+  only behind extras: `fastembed` (`embed`), `mcp`, `httpx` (`http`), `langgraph`, `mem0ai` (`mem0`) and `zep-cloud` (`zep`).
 - Never publish results for third-party products in docs, README or findings.
 
 ## Workflow
@@ -72,7 +72,10 @@ src/memcanary/
     mem0.py          # open-source mem0, infer=False (extra: mem0)
     zep.py           # Zep Cloud, not yet run for real (extra: zep)
     governed.py      # governed reference store, strict only
+    http_agent.py    # a deployed agent through its chat API (extra: http)
     mcp.py           # any MCP memory server, through a mapping file (extra: mcp)
+  probes/            # question packs for http-agent
+  templates/         # files that `memcanary init` writes
   importers/         # datasets -> scenarios (jsonl)
   governed/          # reference store (S(m) ⊆ P(d)) and its MCP server
   detect.py          # Tier 1 detector

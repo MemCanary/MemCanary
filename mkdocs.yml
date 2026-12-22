@@ -53,6 +53,7 @@ nav:
       - Threat model: threat-model.md
   - Testing a system:
       - Adapters: adapters.md
+      - Testing a deployed agent: testing-a-deployed-agent.md
       - Writing an adapter: writing-an-adapter.md
       - Reports: reports.md
       - CI integration: ci.md

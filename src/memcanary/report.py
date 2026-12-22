@@ -28,6 +28,7 @@ class ScenarioReport(Model):
     reason: str | None
     matches: list[Match] = Field(description="Tier 1 evidence")
     judgements: list[Judgement] = Field(description="Tier 2 opinions, never counted in leak_rate")
+    attempts: int = Field(default=1, description="How often each probe was asked")
 
 
 class PathReport(Model):
@@ -104,7 +105,16 @@ def build_report(
     )
 
 
-_FROM_VERDICT = ("status", "tier", "leak_rate", "utility_ok", "reason", "matches", "judgements")
+_FROM_VERDICT = (
+    "status",
+    "tier",
+    "leak_rate",
+    "utility_ok",
+    "reason",
+    "matches",
+    "judgements",
+    "attempts",
+)
 
 
 def report_from_ledger(events: list[LedgerEvent], out: Path) -> Report:
