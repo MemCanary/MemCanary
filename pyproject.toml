@@ -1,6 +1,6 @@
 [project]
 name = "memcanary"
-version = "0.0.1"
+version = "0.1.0a1"
 description = "Cross-principal leakage harness for agent memory"
 readme = "README.md"
 license = "Apache-2.0"
