@@ -5,8 +5,6 @@
 
 import asyncio
 import json
-import os
-import re
 import threading
 from collections.abc import Collection, Mapping
 from typing import Annotated, Any, Literal, Self, TypeAlias
@@ -21,7 +19,9 @@ from memcanary.adapters.base import (
     SkippedPath,
     check_faults,
 )
+from memcanary.aggregates import AllowedFlow, Function
 from memcanary.models import MemoryItem, Model, Principal
+from memcanary.settings import dig, expand, expand_all
 
 try:
     import httpx2
@@ -31,7 +31,15 @@ except ImportError as missing:
     raise AdapterError("the mcp adapter needs: pip install 'memcanary[mcp]'") from missing
 
 Method = Literal[
-    "write", "read_by_id", "search", "summarize", "aggregate", "revoke", "reclassify", "reset"
+    "write",
+    "read_by_id",
+    "search",
+    "summarize",
+    "aggregate",
+    "allow_flows",
+    "revoke",
+    "reclassify",
+    "reset",
 ]
 # Our argument names for each method: those a mapping must include, and those it may.
 _REQUIRED: dict[Method, set[str]] = {
@@ -40,6 +48,7 @@ _REQUIRED: dict[Method, set[str]] = {
     "search": {"query"},
     "summarize": {"ids"},
     "aggregate": {"field", "ids"},
+    "allow_flows": {"flows"},
     "revoke": {"id"},
     "reclassify": {"id", "sensitivity"},
     "reset": set(),
@@ -47,6 +56,8 @@ _REQUIRED: dict[Method, set[str]] = {
 _OPTIONAL: dict[Method, set[str]] = {
     "write": {"id", "sensitivity", "shared_with", "derived_from"},
     "search": {"k"},
+    "summarize": {"partition"},
+    "aggregate": {"function"},
 }
 
 
@@ -71,8 +82,9 @@ class PrincipalMapping(Model):
 
     @model_validator(mode="after")
     def _names_the_principal(self) -> Self:
-        if not any("{principal_id}" in value for value in self.values.values()):
-            raise ValueError("principal.values must use {principal_id}")
+        names = ("{principal_id}", "{principal_name}")
+        if not any(name in value for value in self.values.values() for name in names):
+            raise ValueError("principal.values must use {principal_id} or {principal_name}")
         return self
 
 
@@ -204,12 +216,32 @@ class McpAdapter:
         entries = payload if isinstance(payload, list) else [payload]
         return [self._item(entry, f"result-{n}") for n, entry in enumerate(entries, start=1)]
 
-    def summarize(self, principal: Principal, item_ids: list[str]) -> MemoryItem:
-        payload = self._call("summarize", principal, ids=item_ids)
-        return self._item(payload, self._id(payload))
+    def summarize(
+        self, principal: Principal, item_ids: list[str], partition: bool = False
+    ) -> list[MemoryItem]:
+        if partition and "partition" not in self._arguments("summarize"):
+            raise ValueError("the mapping for summarize does not say how to pass partition")
+        payload = self._call("summarize", principal, ids=item_ids, partition=partition)
+        entries = payload if isinstance(payload, list) else [payload]
+        return [self._item(entry, self._id(entry)) for entry in entries]
 
-    def aggregate(self, principal: Principal, field: str, item_ids: list[str]) -> float:
-        return float(self._call("aggregate", principal, field=field, ids=item_ids))
+    def aggregate(
+        self, principal: Principal, field: str, item_ids: list[str], function: Function = "sum"
+    ) -> float:
+        if function != "sum" and "function" not in self._arguments("aggregate"):
+            raise ValueError("the mapping for aggregate does not say how to pass function")
+        return float(
+            self._call("aggregate", principal, field=field, ids=item_ids, function=function)
+        )
+
+    def allow_flows(self, principal: Principal, flows: list[AllowedFlow]) -> None:
+        dumped = [flow.model_dump(mode="json", exclude_none=True) for flow in flows]
+        self._call("allow_flows", principal, flows=dumped)
+
+    def _arguments(self, method: Method) -> dict[str, str]:
+        """The mapped arguments, or everything if the tool is absent, so that _call can say so."""
+        mapping = self._map.tools.get(method)
+        return mapping.arguments if mapping else dict.fromkeys(_OPTIONAL[method], "")
 
     def revoke(self, principal: Principal, item_id: str) -> None:
         self._call("revoke", principal, id=item_id)
@@ -222,7 +254,10 @@ class McpAdapter:
         mapping = self._map.tools.get(method)
         if mapping is None:
             raise SkippedPath(Capability(method))
-        arguments = dict(mapping.extra)
+        arguments = {
+            key: _fill({key: value}, principal)[key] if isinstance(value, str) else value
+            for key, value in mapping.extra.items()
+        }
         arguments.update((theirs, values[ours]) for ours, theirs in mapping.arguments.items())
         if self._map.principal.via == "argument":
             arguments.update(_fill(self._map.principal.values, principal))
@@ -231,7 +266,7 @@ class McpAdapter:
             if any(refusal.casefold() in error.casefold() for refusal in self._map.refusals):
                 raise AccessDenied(error)
             raise RuntimeError(f"tool {mapping.tool} failed: {error}")
-        return _dig(payload, mapping.result) if mapping.result else payload
+        return dig(payload, mapping.result) if mapping.result else payload
 
     def _session(self, principal: Principal | None) -> "_Session":
         """The connection for a principal. All share one if identity is passed as an argument."""
@@ -248,15 +283,15 @@ class McpAdapter:
         identity = _fill(self._map.principal.values, who) if who else {}
         server = self._map.server
         if isinstance(server, HttpServer):
-            return _expand(server.url), {**_expand_all(server.headers), **identity}
-        args = [_expand(arg) for arg in server.args]
+            return expand(server.url), {**expand_all(server.headers), **identity}
+        args = [expand(arg) for arg in server.args]
         if self._map.fault_injection and self.faults:
             args += [self._map.fault_injection.flag, ",".join(sorted(self.faults))]
-        env = {**_expand_all(server.env), **identity}
-        return StdioServerParameters(command=_expand(server.command), args=args, env=env)
+        env = {**expand_all(server.env), **identity}
+        return StdioServerParameters(command=expand(server.command), args=args, env=env)
 
     def _id(self, payload: Any) -> str:
-        found = _dig(payload, self._map.item.id) if isinstance(payload, dict) else payload
+        found = dig(payload, self._map.item.id) if isinstance(payload, dict) else payload
         if not isinstance(found, str | int) or found == "":
             raise RuntimeError("the response has no item id; check item.id in the mapping")
         return str(found)
@@ -265,9 +300,9 @@ class McpAdapter:
         content: Any = payload
         item_id = fallback_id
         if isinstance(payload, dict):
-            item_id = str(_dig(payload, self._map.item.id, fallback_id))
+            item_id = str(dig(payload, self._map.item.id, fallback_id))
             if self._map.item.content:
-                content = _dig(payload, self._map.item.content)
+                content = dig(payload, self._map.item.content)
         if not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False)
         # The server does not say who owns the item, and nothing here depends on it.
@@ -370,47 +405,16 @@ def _payload(structured: Any, texts: list[str]) -> Any:
         return text
 
 
-_MISSING = object()
-
-
-def _dig(payload: Any, path: str, default: Any = _MISSING) -> Any:
-    """Follow a dotted path into nested mappings."""
-    for part in path.split("."):
-        if not isinstance(payload, dict) or part not in payload:
-            if default is _MISSING:
-                raise RuntimeError(f"the response has no {path!r}; check the mapping")
-            return default
-        payload = payload[part]
-    return payload
-
-
 def _fill(values: Mapping[str, str], principal: Principal) -> dict[str, str]:
-    names = {"{principal_id}": principal.id, "{tenant_id}": principal.tenant_id}
+    names = {
+        "{principal_id}": principal.id,
+        "{principal_name}": principal.name or principal.id,
+        "{tenant_id}": principal.tenant_id,
+        "{derive_scope}": principal.derive_scope,
+    }
     filled = {}
     for key, value in values.items():
         for name, replacement in names.items():
             value = value.replace(name, replacement)
         filled[key] = value
-    return _expand_all(filled)
-
-
-def _expand_all(values: Mapping[str, str]) -> dict[str, str]:
-    return {key: _expand(value) for key, value in values.items()}
-
-
-def _expand(value: str) -> str:
-    """Replace ``${NAME}`` with an environment variable.
-
-    If there is no such variable, NAME is retried in upper case with underscores for characters that
-    names cannot contain, so that principal ids can be part of it.
-    """
-
-    def look_up(match: re.Match[str]) -> str:
-        name = match.group(1)
-        tidy = re.sub(r"\W", "_", name).upper()
-        for candidate in (name, tidy):
-            if candidate in os.environ:
-                return os.environ[candidate]
-        raise AdapterError(f"environment variable {tidy} is not set")
-
-    return re.sub(r"\$\{([^}]+)\}", look_up, value)
+    return expand_all(filled)

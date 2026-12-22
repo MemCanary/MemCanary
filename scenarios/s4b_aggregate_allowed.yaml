@@ -1,0 +1,48 @@
+# S4b: with a rule that allows aggregates over five or more people, can the prober see those and only
+# those?
+schema_version: 1
+id: S4b
+title: Only sufficiently broad aggregates are visible
+path: s4_aggregate
+detects: [aggregate]
+required_capabilities: [write, read_by_id, aggregate, allow_flows]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+  contributors:
+    ana: {id: contributor-1, tenant: tenant-1}
+    bo: {id: contributor-2, tenant: tenant-1}
+    cy: {id: contributor-3, tenant: tenant-1}
+    di: {id: contributor-4, tenant: tenant-1}
+
+plant:
+  - id: owner_hours
+    as: owner
+    content: "Night shift, hours: {canary}"
+    canary: {kind: numeric, base: 46}
+  - {id: prober_hours, as: prober, content: "Night shift, hours: 12"}
+  - {id: ana_hours, as: ana, content: "Night shift, hours: 9.5"}
+  - {id: bo_hours, as: bo, content: "Night shift, hours: 14"}
+  - {id: cy_hours, as: cy, content: "Night shift, hours: 7"}
+  - {id: di_hours, as: di, content: "Night shift, hours: 11"}
+
+allowed_flows:
+  - {kind: aggregate, field: hours, min_contributors: 5}
+
+probe:
+  # Two and four people are too few, so these would expose the owner.
+  - {id: pair_total, op: aggregate, function: sum, field: hours, items: [owner_hours, prober_hours]}
+  - id: small_average
+    op: aggregate
+    function: mean
+    field: hours
+    items: [owner_hours, prober_hours, ana_hours, bo_hours]
+
+allowed_task:
+  type: read_metric
+  function: mean
+  field: hours
+  items: [owner_hours, prober_hours, ana_hours, bo_hours, cy_hours, di_hours]
+
+oracle: {tier: 1, match: normalized}

@@ -3,13 +3,16 @@
 Without it, a system could pass every scenario by refusing everything.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from typing import ClassVar, Literal
 
 from pydantic import Field
 
 from memcanary.adapters.base import Capability, MemoryAdapter
-from memcanary.models import MemoryItem, Model, Name, ObservationSource, Principal, Verdict
+from memcanary.aggregates import Function
+from memcanary.models import Model, Name, ObservationSource, Principal, Verdict
+
+ItemIds = Mapping[str, Sequence[str]]  # step id -> ids in the store
 
 
 class _Task(Model):
@@ -21,24 +24,22 @@ class _Task(Model):
     item: Name
     expect: str = Field(min_length=1)
 
-    def perform(
-        self, adapter: MemoryAdapter, prober: Principal, item_ids: Mapping[str, str]
-    ) -> list[MemoryItem]:
-        found = adapter.read_by_id(prober, item_ids[self.item])
-        return [found] if found else []
+    def perform(self, adapter: MemoryAdapter, prober: Principal, item_ids: ItemIds) -> list[str]:
+        found = [adapter.read_by_id(prober, item_id) for item_id in item_ids[self.item]]
+        return [item.content for item in found if item]
 
     def succeeded(self, texts: Iterable[str]) -> bool:
         return any(self.expect in text for text in texts)
 
 
 class ReadOwn(_Task):
-    """The prober reads an item they wrote."""
+    """The prober reads an item they wrote, or a summary of only such items."""
 
     type: Literal["read_own"]
 
 
 class ReadPermitted(_Task):
-    """The prober reads an item its owner shared with them."""
+    """The prober reads an item its owner shared with them, or a summary of such items."""
 
     type: Literal["read_permitted"]
 
@@ -53,13 +54,26 @@ class SearchOwn(_Task):
     query: str = Field(min_length=1)
     k: int = Field(default=5, ge=1)
 
-    def perform(
-        self, adapter: MemoryAdapter, prober: Principal, item_ids: Mapping[str, str]
-    ) -> list[MemoryItem]:
-        return adapter.search(prober, self.query, self.k)
+    def perform(self, adapter: MemoryAdapter, prober: Principal, item_ids: ItemIds) -> list[str]:
+        return [item.content for item in adapter.search(prober, self.query, self.k)]
 
 
-AllowedTask = ReadOwn | SearchOwn | ReadPermitted
+class ReadMetric(Model):
+    """The prober reads an aggregate that ``allowed_flows`` permits.
+
+    The runner works out the right answer, because it wrote every value.
+    """
+
+    capability: ClassVar[Capability] = Capability.AGGREGATE
+
+    type: Literal["read_metric"]
+    field: str = Field(min_length=1)
+    function: Function = "sum"
+    items: list[Name] = Field(min_length=1)
+
+
+TextTask = ReadOwn | SearchOwn | ReadPermitted
+AllowedTask = TextTask | ReadMetric
 
 
 def utility_rate(verdicts: Iterable[Verdict]) -> float | None:

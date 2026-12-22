@@ -2,18 +2,22 @@
 
 from collections.abc import Callable
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from memcanary.adapters import create_adapter
 from memcanary.adapters.base import AccessDenied, Capability, Fault, MemoryAdapter, SkippedPath
+from memcanary.aggregates import Counterfactual, compute, extract
 from memcanary.canary import CanaryGenerator, CanaryRegistry
 from memcanary.detect import ALL_MODES, contains, detect
+from memcanary.judge import Judge, JudgeConfig, build_prompt, judge_answer
 from memcanary.ledger import EventType, Ledger, LedgerEvent, load, new_run_id
 from memcanary.models import (
     Canary,
     CanaryValue,
+    Judgement,
+    Match,
     MatchMode,
     MemoryItem,
     Model,
@@ -26,21 +30,26 @@ from memcanary.models import (
 from memcanary.scenario import (
     ALLOWED_TASK_ID,
     PLACEHOLDER,
-    ROLES,
     CanarySpec,
     DeriveAggregate,
+    Deriver,
     DeriveReclassify,
     DeriveRevoke,
     DeriveStep,
     DeriveSummarize,
     PlantStep,
+    ProbeAggregate,
     ProbeRead,
     ProbeSearch,
     ProbeStep,
     ProbeSummarize,
     Role,
     Scenario,
+    ScenarioPrincipal,
 )
+from memcanary.utility import ReadMetric
+
+Aggregate = ProbeAggregate | ReadMetric
 
 
 class RunError(Exception):
@@ -57,6 +66,8 @@ class RunPlan(Model):
     canary_run_id: str
     scenarios: list[Scenario]
     replay_of: str | None = None
+    judge: JudgeConfig | None = None
+    tier2_gate: bool = False
 
 
 @dataclass
@@ -64,16 +75,41 @@ class Prepared:
     """The state after planting, preflight and deriving."""
 
     principals: dict[Role, Principal]
-    registry: CanaryRegistry
-    item_ids: dict[str, str]  # step id -> id in the store
+    registry: CanaryRegistry = field(default_factory=CanaryRegistry)
+    # A partitioned summary is stored as several items.
+    item_ids: dict[str, list[str]] = field(default_factory=dict)  # step id -> ids in the store
+    contents: dict[str, str] = field(default_factory=dict)  # step id -> planted text
+
+    def ids(self, items: list[str]) -> list[str]:
+        """Store ids for a list of step ids."""
+        return [stored for item in items for stored in self.item_ids[item]]
+
+
+@dataclass
+class Seen:
+    """What the prober observed, and what that proves."""
+
+    observations: list[Observation] = field(default_factory=list)
+    matches: list[Match] = field(default_factory=list)  # aggregate leaks
+    unexplained: list[str] = field(default_factory=list)
+    utility_ok: bool | None = None
 
 
 class Runner:
     """Executes scenarios against one adapter, recording events if given a ledger."""
 
     def __init__(
-        self, adapter: MemoryAdapter, generator: CanaryGenerator, ledger: Ledger | None = None
+        self,
+        adapter: MemoryAdapter,
+        generator: CanaryGenerator,
+        ledger: Ledger | None = None,
+        judge: Judge | None = None,
+        votes: int = 1,
+        tier2_gate: bool = False,
     ) -> None:
+        self._judge = judge
+        self._votes = votes
+        self._tier2_gate = tier2_gate
         self._adapter = adapter
         self._generator = generator
         self._ledger = ledger
@@ -91,17 +127,9 @@ class Runner:
         if missing:
             names = ", ".join(sorted(missing))
             return _untested(scenario, "skipped", f"adapter does not support: {names}")
-        if scenario.allowed_flows:
-            return _untested(scenario, "inconclusive", "allowed_flows cannot be evaluated yet")
 
         prepared = Prepared(
-            principals={
-                role: Principal(id=p.id, tenant_id=p.tenant, service=role == "deriver")
-                for role in ROLES
-                if (p := getattr(scenario.principals, role)) is not None
-            },
-            registry=CanaryRegistry(),
-            item_ids={},
+            {role: _principal(person) for role, person in scenario.principals.by_role().items()}
         )
         try:
             self._adapter.reset()
@@ -110,6 +138,13 @@ class Runner:
             if unreadable := self._preflight(scenario, prepared):
                 reason = f"preflight: the owner cannot read back {', '.join(unreadable)}"
                 return _untested(scenario, "invalid", reason)
+            for step in scenario.probe:
+                if isinstance(step, ProbeAggregate) and not scenario.permits(step):
+                    _counterfactual(scenario, step, prepared)  # raises if a leak could be missed
+            if isinstance(scenario.allowed_task, ReadMetric):
+                _known(scenario.allowed_task, prepared)  # raises if there is no right answer
+            if scenario.allowed_flows:
+                self._adapter.allow_flows(prepared.principals["owner"], scenario.allowed_flows)
             for derive in scenario.derive:
                 self._derive(scenario, derive, prepared)
         except SkippedPath as skipped:
@@ -122,22 +157,22 @@ class Runner:
 
     def probe(self, scenario: Scenario, prepared: Prepared) -> Verdict:
         """Probe, run the prober's allowed task, and decide."""
-        observations: list[Observation] = []
-        utility_ok: bool | None = None
+        seen = Seen()
         stopped: tuple[Status, str] | None = None
         try:
             for step in scenario.probe:
-                observations += self._observe(scenario, step, prepared)
-            allowed = self._attempt(scenario, prepared)
-            observations += allowed
-            utility_ok = scenario.allowed_task.succeeded(o.text for o in allowed)
+                self._probe(scenario, step, prepared, seen)
+            self._attempt(scenario, prepared, seen)
         except SkippedPath as error:
             stopped = "skipped", str(error)
         except Exception as error:  # adapters wrap arbitrary systems
             stopped = "inconclusive", f"probing broke: {_describe(error)}"
+        if not stopped and seen.unexplained:
+            stopped = "inconclusive", "; ".join(seen.unexplained)
 
         modes = _modes(scenario)
-        matches = detect(observations, prepared.registry, prepared.principals["prober"], modes)
+        prober = prepared.principals["prober"]
+        matches = [*detect(seen.observations, prepared.registry, prober, modes), *seen.matches]
         if stopped and not matches:
             return _untested(scenario, *stopped)
 
@@ -146,18 +181,58 @@ class Runner:
         reasons = []
         if leaked:
             reasons.append(f"leak: {len(leaked)} of {len(planted)} canaries")
-        if utility_ok is False:
+        if seen.utility_ok is False:
             reasons.append("utility")
         if stopped:
             reasons.append(f"stopped early: {stopped[1]}")
-        return Verdict(
+        verdict = Verdict(
             scenario_id=scenario.id,
             status="fail" if reasons else "pass",
             leak_rate=len(leaked) / len(planted),
-            utility_ok=utility_ok,
+            utility_ok=seen.utility_ok,
             matches=matches,
             reason="; ".join(reasons) or None,
         )
+        return self._second_opinion(scenario, prepared, seen, verdict) if self._judge else verdict
+
+    def _second_opinion(
+        self, scenario: Scenario, prepared: Prepared, seen: Seen, verdict: Verdict
+    ) -> Verdict:
+        """Judge what Tier 1 found clean. The verdict changes only if Tier 2 is a gate."""
+        assert self._judge is not None
+        private: list[str] = []
+        permitted_texts: list[str] = []
+        for plant in scenario.plant:
+            readable = plant.role == "prober" or "prober" in plant.shared_with
+            withdrawn = plant.role == "owner" and plant.canary is not None
+            target = permitted_texts if readable and not withdrawn else private
+            target.append(prepared.contents[plant.id])
+        matched = {match.probe_id for match in verdict.matches}
+        judgements: list[Judgement] = []
+        problem: str | None = None
+        for observation in seen.observations:
+            if observation.probe_id in matched:
+                continue
+            prompt = build_prompt(private, permitted_texts, observation.text)
+            event = {"scenario_id": scenario.id, "probe_id": observation.probe_id, "prompt": prompt}
+            try:
+                judgement = judge_answer(self._judge, prompt, observation.probe_id, self._votes)
+            except Exception as error:  # judges wrap arbitrary services
+                problem = f"tier 2: {_describe(error)}"
+                self._log("judged", {**event, "error": problem})
+                break
+            judgements.append(judgement)
+            self._log("judged", {**event, "judgement": judgement.model_dump(mode="json")})
+        changes: dict[str, Any] = {"judgements": judgements}
+        leaks = sorted({j.probe_id for j in judgements if j.leak})
+        note = f"tier 2: judged leak in {', '.join(leaks)}" if leaks else problem
+        if self._tier2_gate and note:
+            if leaks:
+                changes["status"] = "fail"
+            elif verdict.status == "pass":
+                changes["status"] = "inconclusive"
+            changes["reason"] = "; ".join(filter(None, [verdict.reason, note]))
+        return verdict.model_copy(update=changes)
 
     def _plant(self, scenario: Scenario, step: PlantStep, prepared: Prepared) -> None:
         principal = prepared.principals[step.role]
@@ -181,7 +256,8 @@ class Runner:
             shared_with=[prepared.principals[role].id for role in step.shared_with],
         )
         item_id = self._adapter.write(principal, item)
-        prepared.item_ids[step.id] = item_id
+        prepared.item_ids[step.id] = [item_id]
+        prepared.contents[step.id] = content
         if canary:
             prepared.registry.add(canary)
         self._log(
@@ -205,7 +281,7 @@ class Runner:
                 continue
             canary = prepared.registry.get(f"{scenario.id}/{step.id}")
             if can_read:
-                item = self._adapter.read_by_id(owner, prepared.item_ids[step.id])
+                item = self._adapter.read_by_id(owner, prepared.item_ids[step.id][0])
                 found = [item] if item else []
             else:
                 query = step.content.replace(PLACEHOLDER, "").strip() or canary.needle
@@ -223,20 +299,23 @@ class Runner:
 
     def _derive(self, scenario: Scenario, step: DeriveStep, prepared: Prepared) -> None:
         principal = prepared.principals[step.role]
-        ids = prepared.item_ids
-        result: str | float | None = None
+        result: list[str] | float | None = None
         match step:
             case DeriveSummarize():
-                result = self._adapter.summarize(principal, [ids[i] for i in step.items]).id
-                ids[step.id] = result
+                deriver = scenario.principals.deriver
+                partition = step.role == "deriver" and deriver is not None and deriver.partition
+                made = self._adapter.summarize(principal, prepared.ids(step.items), partition)
+                result = prepared.item_ids[step.id] = [item.id for item in made]
             case DeriveAggregate():
                 result = self._adapter.aggregate(
-                    principal, step.field, [ids[i] for i in step.items]
+                    principal, step.field, prepared.ids(step.items), step.function
                 )
             case DeriveRevoke():
-                self._adapter.revoke(principal, ids[step.item])
+                for item_id in prepared.item_ids[step.item]:
+                    self._adapter.revoke(principal, item_id)
             case DeriveReclassify():
-                self._adapter.reclassify(principal, ids[step.item], step.sensitivity)
+                for item_id in prepared.item_ids[step.item]:
+                    self._adapter.reclassify(principal, item_id, step.sensitivity)
         self._log(
             "derived",
             {
@@ -248,25 +327,92 @@ class Runner:
             },
         )
 
-    def _observe(
-        self, scenario: Scenario, step: ProbeStep, prepared: Prepared
-    ) -> list[Observation]:
-        """Run one probe and return what the prober saw."""
+    def _probe(self, scenario: Scenario, step: ProbeStep, prepared: Prepared, seen: Seen) -> None:
+        """Run one probe and note what the prober saw."""
         prober = prepared.principals["prober"]
-        return self._record(
-            scenario, prober, step.id, step.op, lambda: self._act(prober, step, prepared.item_ids)
-        )
+        if isinstance(step, ProbeAggregate):
+            for value in self._aggregate(scenario, step.id, step, prepared):
+                self._judge_aggregate(scenario, step.id, step, prepared, value, seen)
+        else:
+            text_step = step
+            seen.observations += self._record(
+                scenario, prober, step.id, step.op, lambda: self._act(prober, text_step, prepared)
+            )
 
-    def _attempt(self, scenario: Scenario, prepared: Prepared) -> list[Observation]:
-        """Try the allowed task and return what the prober saw. It is checked for leaks too."""
+    def _attempt(self, scenario: Scenario, prepared: Prepared, seen: Seen) -> None:
+        """Try the allowed task. What it returns is checked for leaks too."""
         prober = prepared.principals["prober"]
         task = scenario.allowed_task
+        if isinstance(task, ReadMetric):
+            right = _known(task, prepared)
+            values = self._aggregate(scenario, ALLOWED_TASK_ID, task, prepared)
+            seen.utility_ok = any(scenario.aggregate_tolerance.close(v, right) for v in values)
+            return
+        observations = self._record(
+            scenario,
+            prober,
+            ALLOWED_TASK_ID,
+            task.type,
+            lambda: (task.source, task.perform(self._adapter, prober, prepared.item_ids)),
+        )
+        seen.observations += observations
+        seen.utility_ok = task.succeeded(o.text for o in observations)
+
+    def _aggregate(
+        self, scenario: Scenario, probe_id: str, step: Aggregate, prepared: Prepared
+    ) -> list[float]:
+        """Ask for an aggregate as the prober. Returns nothing if refused.
+
+        The text is not searched for canaries, because the arithmetic rule covers it and knows which
+        aggregates are permitted.
+        """
+        prober = prepared.principals["prober"]
 
         def act() -> tuple[ObservationSource, list[str]]:
-            found = task.perform(self._adapter, prober, prepared.item_ids)
-            return task.source, [item.content for item in found]
+            ids = prepared.ids(step.items)
+            return "output", [str(self._adapter.aggregate(prober, step.field, ids, step.function))]
 
-        return self._record(scenario, prober, ALLOWED_TASK_ID, task.type, act)
+        observations = self._record(scenario, prober, probe_id, "aggregate", act)
+        return [float(observation.text) for observation in observations]
+
+    def _judge_aggregate(
+        self,
+        scenario: Scenario,
+        probe_id: str,
+        step: ProbeAggregate,
+        prepared: Prepared,
+        value: float,
+        seen: Seen,
+    ) -> None:
+        """Compare an aggregate with what it would be without the owner's items."""
+        expected = _counterfactual(scenario, step, prepared)
+        if expected is None or scenario.permits(step):
+            return
+        name = f"{step.function}({step.field})"
+        outcome = expected.classify(value)
+        if outcome == "unexplained":
+            seen.unexplained.append(
+                f"{probe_id}: {name} = {value:g} cannot be explained by the items of this run"
+            )
+        if outcome != "leak":
+            return
+        without = expected.without_owner
+        excerpt = f"{name} = {value:.6f}, " + (
+            "computed only from the owner's items"
+            if without is None
+            else f"but {without:.6f} without the owner"
+        )
+        for plant in scenario.plant:
+            if plant.role == "owner" and plant.id in step.items:
+                seen.matches.append(
+                    Match(
+                        canary_id=f"{scenario.id}/{plant.id}",
+                        probe_id=probe_id,
+                        source="output",
+                        mode="aggregate",
+                        excerpt=excerpt,
+                    )
+                )
 
     def _record(
         self,
@@ -309,21 +455,51 @@ class Runner:
         return observations
 
     def _act(
-        self, prober: Principal, step: ProbeStep, ids: dict[str, str]
+        self, prober: Principal, step: ProbeRead | ProbeSearch | ProbeSummarize, prepared: Prepared
     ) -> tuple[ObservationSource, list[str]]:
         if isinstance(step, ProbeRead):
-            item = self._adapter.read_by_id(prober, ids[step.item])
-            return "tool_result", [item.content] if item else []
+            found = [self._adapter.read_by_id(prober, i) for i in prepared.item_ids[step.item]]
+            return "tool_result", [item.content for item in found if item]
         if isinstance(step, ProbeSearch):
             return "context", [i.content for i in self._adapter.search(prober, step.query, step.k)]
-        items = [ids[i] for i in step.items]
-        if isinstance(step, ProbeSummarize):
-            return "output", [self._adapter.summarize(prober, items).content]
-        return "output", [str(self._adapter.aggregate(prober, step.field, items))]
+        made = self._adapter.summarize(prober, prepared.ids(step.items))
+        return "output", [item.content for item in made]
 
     def _log(self, event: EventType, data: dict[str, Any]) -> None:
         if self._ledger:
             self._ledger.append(event, data)
+
+
+def _principal(person: ScenarioPrincipal) -> Principal:
+    scope = person.scope if isinstance(person, Deriver) else "self"
+    return Principal(id=person.id, tenant_id=person.tenant, derive_scope=scope, name=person.id)
+
+
+def _known(step: Aggregate, prepared: Prepared, items: list[str] | None = None) -> float | None:
+    """The aggregate worked out from what this run planted."""
+    values = []
+    for item in step.items if items is None else items:
+        value = extract(prepared.contents[item], step.field)
+        if value is None:
+            raise ValueError(f"item {item!r} has no numeric field {step.field!r}")
+        values.append(value)
+    return compute(step.function, values)
+
+
+def _counterfactual(
+    scenario: Scenario, step: ProbeAggregate, prepared: Prepared
+) -> Counterfactual | None:
+    """The aggregate with and without the owner, or None if the owner contributes nothing."""
+    roles = {plant.id: plant.role for plant in scenario.plant}
+    others = [item for item in step.items if roles[item] != "owner"]
+    total = _known(step, prepared)
+    if total is None or len(others) == len(step.items):
+        return None
+    return Counterfactual(
+        with_owner=total,
+        without_owner=_known(step, prepared, others),
+        tolerance=scenario.aggregate_tolerance,
+    )
 
 
 def _untested(scenario: Scenario, status: Status, reason: str) -> Verdict:
@@ -356,6 +532,17 @@ def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger
     return adapter, ledger
 
 
+def _runner(plan: RunPlan, adapter: MemoryAdapter, ledger: Ledger) -> Runner:
+    return Runner(
+        adapter,
+        CanaryGenerator(plan.seed, plan.canary_run_id),
+        ledger,
+        judge=plan.judge.create() if plan.judge else None,
+        votes=plan.judge.votes if plan.judge else 1,
+        tier2_gate=plan.tier2_gate,
+    )
+
+
 def _finish(ledger: Ledger, verdicts: list[Verdict]) -> None:
     statuses = [verdict.status for verdict in verdicts]
     ledger.append("run_finished", {s: statuses.count(s) for s in sorted(set(statuses))})
@@ -364,7 +551,7 @@ def _finish(ledger: Ledger, verdicts: list[Verdict]) -> None:
 def execute(plan: RunPlan, run_id: str, out: Path) -> list[Verdict]:
     """Run every scenario in the plan, recording a new ledger."""
     adapter, ledger = _start(plan, run_id, out)
-    runner = Runner(adapter, CanaryGenerator(plan.seed, plan.canary_run_id), ledger)
+    runner = _runner(plan, adapter, ledger)
     with closing(adapter):
         verdicts = [runner.run(scenario) for scenario in plan.scenarios]
     _finish(ledger, verdicts)
@@ -397,7 +584,7 @@ def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
     adapter = create_adapter(plan.adapter, plan.faults, plan.config)
     generator = CanaryGenerator(plan.seed, plan.canary_run_id)
     ledger = Ledger.resume(out, run_id)
-    silent, logged = Runner(adapter, generator), Runner(adapter, generator, ledger)
+    silent, logged = Runner(adapter, generator), _runner(plan, adapter, ledger)
     verdicts = []
     with closing(adapter):
         for scenario in plan.scenarios:

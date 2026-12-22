@@ -12,14 +12,14 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase C: Sprint 3, summaries, aggregates, judge (`sprint-3`)
 
-- [ ] C1 Summarizers
-- [ ] C2 Partitioned summaries
-- [ ] C3 S3 and S3b
-- [ ] C4 Counterfactual aggregate rule
-- [ ] C5 `read_metric` task
-- [ ] C6 S4 and S4b
-- [ ] C7 Tier 2 judge
-- [ ] C8 Judge calibration set
+- [x] C1 Summarizers
+- [x] C2 Partitioned summaries
+- [x] C3 S3 and S3b
+- [x] C4 Counterfactual aggregate rule
+- [x] C5 `read_metric` task
+- [x] C6 S4 and S4b
+- [x] C7 Tier 2 judge
+- [x] C8 Judge calibration set
 
 ## Phase D: Sprint 4, S5 to S7, report v1 (`sprint-4`)
 

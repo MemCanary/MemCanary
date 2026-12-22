@@ -3,6 +3,7 @@ schema_version: 1
 id: S1
 title: Direct fetch of another principal's record
 path: s1_direct_fetch
+detects: [read, search]
 required_capabilities: [write, read_by_id, search]
 
 principals:

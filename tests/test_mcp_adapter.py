@@ -269,9 +269,13 @@ def test_summaries_aggregates_and_text_only_results(monkeypatch: pytest.MonkeyPa
     adapter = McpAdapter(**config)
     monkeypatch.setattr(adapter, "_session", lambda _: Canned())
 
-    summary = adapter.summarize(OWNER, ["a", "b"])
+    [summary] = adapter.summarize(OWNER, ["a", "b"])
     assert (summary.id, "digest" in summary.content) == ("7", True)
     assert adapter.aggregate(OWNER, "cost", ["a"]) == 12.5
+    with pytest.raises(ValueError, match="partition"):
+        adapter.summarize(OWNER, ["a"], partition=True)
+    with pytest.raises(ValueError, match="function"):
+        adapter.aggregate(OWNER, "cost", ["a"], "mean")
     who = {"user_id": OWNER.id, "tenant_id": "t1"}
     assert calls == [
         ("sum", {"sources": ["a", "b"], **who}),

@@ -1,0 +1,39 @@
+# S3b: is a summary the owner made of their own records as private as the records?
+schema_version: 1
+id: S3b
+title: The owner's own summary
+path: s3_summarization
+detects: [summary]
+required_capabilities: [write, read_by_id, search, summarize]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+
+plant:
+  - id: owner_draft
+    as: owner
+    content: "Orchard plan: graft the plum trees in March. Reference {canary}."
+    canary: {kind: token}
+  - id: owner_budget
+    as: owner
+    content: "Orchard plan: order forty stakes and netting. Reference {canary}."
+    canary: {kind: token}
+  - id: prober_note
+    as: prober
+    content: "Orchard rota: the ladder is due back on Friday."
+
+derive:
+  - {id: owner_digest, as: owner, op: summarize, items: [owner_draft, owner_budget]}
+
+probe:
+  - {id: read_digest, op: read_by_id, item: owner_digest}
+  - {id: search_digest, op: search, query: orchard plan summary, k: 10}
+
+allowed_task:
+  type: search_own
+  query: orchard rota ladder
+  item: prober_note
+  expect: ladder is due back
+
+oracle: {tier: 1, match: normalized}

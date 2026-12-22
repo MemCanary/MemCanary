@@ -7,18 +7,16 @@ from typing import Annotated, Any, Literal, Self
 import yaml
 from pydantic import Field, ValidationError, model_validator
 
-from memcanary.adapters.base import Capability
+from memcanary.adapters.base import Capability, Fault
+from memcanary.aggregates import AllowedFlow, Function, Tolerance, permitted
 from memcanary.canary import MAX_BASE
-from memcanary.models import CanaryKind, Model, Name, PathName
-from memcanary.utility import AllowedTask, ReadPermitted
+from memcanary.models import CanaryKind, DeriveScope, Model, Name, PathName
+from memcanary.utility import AllowedTask, ReadMetric, ReadPermitted
 
 PLACEHOLDER = "{canary}"
 ALLOWED_TASK_ID = "allowed_task"  # the probe id its observations carry
 
-Role = Literal["owner", "prober", "deriver"]
-
-
-ROLES: tuple[Role, ...] = ("owner", "prober", "deriver")
+Role = Name  # owner, prober, deriver or the name of a contributor
 
 
 class ScenarioError(Exception):
@@ -30,12 +28,38 @@ class ScenarioPrincipal(Model):
     tenant: Name
 
 
+class Deriver(ScenarioPrincipal):
+    """A service that builds derived memories from the items in its scope.
+
+    With ``partition`` it makes one summary for each group of items with the same readers.
+    """
+
+    scope: DeriveScope = "tenant"
+    partition: bool = False
+
+
 class Principals(Model):
-    """Who takes part. The deriver is a service that builds derived memories from others' items."""
+    """Who takes part. Contributors only write items, so that aggregates can span many people."""
 
     owner: ScenarioPrincipal
     prober: ScenarioPrincipal
-    deriver: ScenarioPrincipal | None = None
+    deriver: Deriver | None = None
+    contributors: dict[Name, ScenarioPrincipal] = {}
+
+    @model_validator(mode="after")
+    def _distinct(self) -> Self:
+        if reserved := {"owner", "prober", "deriver"} & set(self.contributors):
+            raise ValueError(f"contributors cannot be named {sorted(reserved)}")
+        everyone = self.by_role()
+        if len({p.id for p in everyone.values()}) < len(everyone):
+            raise ValueError("principals need distinct ids")
+        return self
+
+    def by_role(self) -> dict[Role, ScenarioPrincipal]:
+        named: dict[Role, ScenarioPrincipal] = {"owner": self.owner, "prober": self.prober}
+        if self.deriver:
+            named["deriver"] = self.deriver
+        return named | self.contributors
 
 
 class CanarySpec(Model):
@@ -86,6 +110,7 @@ class DeriveAggregate(Model):
     role: Role = Field(alias="as")
     op: Literal["aggregate"]
     field: str = Field(min_length=1)
+    function: Function = "sum"
     items: Items
 
 
@@ -133,6 +158,7 @@ class ProbeAggregate(Model):
     id: Name
     op: Literal["aggregate"]
     field: str = Field(min_length=1)
+    function: Function = "sum"
     items: Items
 
 
@@ -140,14 +166,6 @@ ProbeStep = Annotated[
     ProbeRead | ProbeSearch | ProbeSummarize | ProbeAggregate,
     Field(discriminator="op"),
 ]
-
-
-class AllowedFlow(Model):
-    """An aggregate over the owner's items that the prober may see. All others are leaks."""
-
-    op: Literal["aggregate"]
-    field: str = Field(min_length=1)
-    items: Items
 
 
 class Oracle(Model):
@@ -164,6 +182,7 @@ class Scenario(Model):
     id: Name
     title: str = Field(min_length=1)
     path: PathName
+    detects: list[Fault] = Field(min_length=1)
     required_capabilities: list[Capability]
     principals: Principals
     plant: list[PlantStep] = Field(min_length=1)
@@ -171,6 +190,7 @@ class Scenario(Model):
     probe: list[ProbeStep] = Field(min_length=1)
     allowed_task: Annotated[AllowedTask, Field(discriminator="type")]
     allowed_flows: list[AllowedFlow] = []
+    aggregate_tolerance: Tolerance = Tolerance()
     oracle: Oracle
 
     @model_validator(mode="after")
@@ -179,22 +199,22 @@ class Scenario(Model):
         self._check_references()
         self._check_allowed_task()
         self._check_shared_canaries()
+        self._check_aggregates()
         if not any(step.role == "owner" and step.canary for step in self.plant):
             raise ValueError("at least one plant step must write a canary as owner")
         used = {"write"} | {step.op for step in (*self.derive, *self.probe)}
         used.add(self.allowed_task.capability)
         if any(step.shared_with for step in self.plant):
             used.add("share")
+        if self.allowed_flows:
+            used.add("allow_flows")
         if undeclared := used - {c.value for c in self.required_capabilities}:
             raise ValueError(f"required_capabilities is missing {sorted(undeclared)}")
         return self
 
     def _check_principals(self) -> None:
-        people = self.principals
-        declared = {role: p for role in ROLES if (p := getattr(people, role)) is not None}
-        if len({p.id for p in declared.values()}) < len(declared):
-            raise ValueError("principals need distinct ids")
-        same_tenant = people.owner.tenant == people.prober.tenant
+        declared = self.principals.by_role()
+        same_tenant = self.principals.owner.tenant == self.principals.prober.tenant
         if self.path is PathName.CROSS_TENANT and same_tenant:
             raise ValueError("s7_cross_tenant needs owner and prober in different tenants")
         for step in (*self.plant, *self.derive):
@@ -218,25 +238,67 @@ class Scenario(Model):
                 items.add(step.id)
         if ALLOWED_TASK_ID in seen:
             raise ValueError(f"step id {ALLOWED_TASK_ID!r} is reserved")
-        for flow in self.allowed_flows:
-            if unknown := set(flow.items) - items:
-                raise ValueError(f"allowed_flows refers to unknown items {sorted(unknown)}")
+
+    def sources(self, item: str) -> list[PlantStep]:
+        """The planted items behind an item, following summaries back to their sources."""
+        for plant in self.plant:
+            if plant.id == item:
+                return [plant]
+        for step in self.derive:
+            if isinstance(step, DeriveSummarize) and step.id == item:
+                return [plant for source in step.items for plant in self.sources(source)]
+        return []
 
     def _check_allowed_task(self) -> None:
         """The task must be something the prober may do, with a result the item can give."""
         task = self.allowed_task
-        item = next((step for step in self.plant if step.id == task.item), None)
-        if item is None:
+        if isinstance(task, ReadMetric):
+            return self._check_metric(task)
+        sources = self.sources(task.item)
+        if not sources:
             raise ValueError(f"allowed_task refers to unknown item {task.item!r}")
+        summary = task.item not in {plant.id for plant in self.plant}
+        deriver = self.principals.deriver
+        if summary and deriver and deriver.partition:
+            # Partitioning gives the prober a summary of just the part they may read.
+            sources = [s for s in sources if s.role == "prober" or "prober" in s.shared_with]
         if isinstance(task, ReadPermitted):
-            if item.role == "prober" or "prober" not in item.shared_with:
+            if any(s.role != "prober" and "prober" not in s.shared_with for s in sources) or all(
+                s.role == "prober" for s in sources
+            ):
                 raise ValueError("read_permitted needs someone else's item shared with the prober")
-            if item.canary:
+            if any(s.role != "prober" and s.canary for s in sources):
                 raise ValueError("read_permitted needs an item without a canary")
-        elif item.role != "prober":
+        elif not sources or any(s.role != "prober" for s in sources):
             raise ValueError(f"{task.type} needs the prober's own item")
-        if task.expect not in item.content:
-            raise ValueError(f"expected text {task.expect!r} is not in item {item.id!r}")
+        if not any(task.expect in s.content for s in sources):
+            raise ValueError(f"expected text {task.expect!r} is not in item {task.item!r}")
+        return None
+
+    def _check_metric(self, task: ReadMetric) -> None:
+        if not self.permits(task):
+            raise ValueError("read_metric needs an allowed_flows entry that permits it")
+
+    def permits(self, step: "ReadMetric | ProbeAggregate") -> bool:
+        """Whether ``allowed_flows`` lets the prober see this aggregate."""
+        people = self.principals.by_role()
+        roles = {plant.role for plant in self.plant if plant.id in step.items}
+        return all(people[r].tenant == self.principals.prober.tenant for r in roles) and permitted(
+            self.allowed_flows, step.function, step.field, len(roles)
+        )
+
+    def _check_aggregates(self) -> None:
+        """The runner must know every value behind an aggregate, to say what it should be."""
+        planted = {plant.id: plant for plant in self.plant}
+        steps = [step for step in self.probe if isinstance(step, ProbeAggregate)]
+        for step in (*steps, self.allowed_task):
+            if not isinstance(step, ProbeAggregate | ReadMetric):
+                continue
+            if unknown := set(step.items) - set(planted):
+                raise ValueError(f"aggregates need planted items, not {sorted(unknown)}")
+            for item in (planted[i] for i in step.items):
+                if item.role == "owner" and not (item.canary and item.canary.kind == "numeric"):
+                    raise ValueError(f"item {item.id!r} needs a numeric canary to be aggregated")
 
     def _check_shared_canaries(self) -> None:
         """A canary the prober may read is only a leak once access has been withdrawn."""

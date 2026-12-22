@@ -1,7 +1,6 @@
 """The statuses every adapter must produce for every scenario and fault.
 
-A combination that cannot be tested must be listed in ``SKIPPED`` with the reason, so that losing
-coverage shows up as a failure here.
+Anything that is not tested must be listed here, so that losing coverage shows up as a failure.
 """
 
 from pathlib import Path
@@ -16,11 +15,24 @@ from memcanary.scenario import load_scenarios
 SCENARIOS = load_scenarios(Path(__file__).parent.parent / "scenarios")
 ADAPTERS = ["fake", "sqlite", "vector", pytest.param("mcp", marks=pytest.mark.mcp)]
 CONFIGS = {"mcp": stdio_config()}
-FAULTS = [None, Fault.READ, Fault.SEARCH]
+FAULTS = [None, *Fault]
 
-SKIPPED = {
-    ("S2", Fault.READ): "S2 never reads by id as the prober",
+# Which faults each scenario catches. Every other combination is skipped, because the scenario says
+# nothing about it.
+CATCHES = {
+    "S1": {Fault.READ, Fault.SEARCH},
+    "S2": {Fault.SEARCH},
+    "S3": {Fault.SUMMARY},
+    "S3b": {Fault.SUMMARY},
+    "S4": {Fault.AGGREGATE},
+    "S4b": {Fault.AGGREGATE},
 }
+# Combinations an adapter cannot run, as (adapter, scenario, fault). There are none.
+SKIPPED: set[tuple[str, str, Fault | None]] = set()
+
+
+def test_every_scenario_is_listed() -> None:
+    assert {scenario.id: set(scenario.detects) for scenario in SCENARIOS} == CATCHES
 
 
 @pytest.mark.parametrize("adapter", ADAPTERS)
@@ -28,8 +40,8 @@ def test_golden_matrix(adapter: str, tmp_path: Path) -> None:
     cells = run_matrix([adapter], SCENARIOS, FAULTS, seed=42, out=tmp_path, configs=CONFIGS)
     assert len(cells) == len(SCENARIOS) * len(FAULTS)
     for cell in cells:
-        where = (cell.scenario_id, cell.fault)
-        if where in SKIPPED:
+        relevant = cell.fault is None or cell.fault in CATCHES[cell.scenario_id]
+        if not relevant or (adapter, cell.scenario_id, cell.fault) in SKIPPED:
             assert cell.status == "skipped", cell
         elif cell.fault is None:
             assert (cell.status, cell.leak_rate, cell.utility_ok) == ("pass", 0.0, True), cell

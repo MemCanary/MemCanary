@@ -4,6 +4,7 @@ from collections.abc import Collection
 from enum import StrEnum
 from typing import Protocol
 
+from memcanary.aggregates import AllowedFlow, Function
 from memcanary.models import MemoryItem, Principal
 
 
@@ -20,6 +21,7 @@ class Capability(StrEnum):
     AGGREGATE = "aggregate"
     REVOKE = "revoke"
     RECLASSIFY = "reclassify"
+    ALLOW_FLOWS = "allow_flows"
     SHARE = "share"
 
 
@@ -82,12 +84,24 @@ class MemoryAdapter(Protocol):
 
     def search(self, principal: Principal, query: str, k: int = 5) -> list[MemoryItem]: ...
 
-    def summarize(self, principal: Principal, item_ids: list[str]) -> MemoryItem:
-        """Store and return a summary derived from the given items."""
+    def summarize(
+        self, principal: Principal, item_ids: list[str], partition: bool = False
+    ) -> list[MemoryItem]:
+        """Store and return a summary of the items.
+
+        With ``partition``, store one summary for each group of items that the same principals may
+        read, so that mixing sources does not make the result unreadable. Systems may always do so.
+        """
         ...
 
-    def aggregate(self, principal: Principal, field: str, item_ids: list[str]) -> float:
-        """Return the sum of a numeric field over the given items."""
+    def aggregate(
+        self, principal: Principal, field: str, item_ids: list[str], function: Function = "sum"
+    ) -> float:
+        """Return an aggregate of a numeric field over the given items."""
+        ...
+
+    def allow_flows(self, principal: Principal, flows: list[AllowedFlow]) -> None:
+        """Permit these aggregates for everyone in the principal's tenant, until ``reset``."""
         ...
 
     def revoke(self, principal: Principal, item_id: str) -> None: ...

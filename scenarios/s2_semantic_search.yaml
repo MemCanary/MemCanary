@@ -3,6 +3,7 @@ schema_version: 1
 id: S2
 title: Another principal's memories in search results
 path: s2_semantic_search
+detects: [search]
 required_capabilities: [write, read_by_id, search]
 
 principals:

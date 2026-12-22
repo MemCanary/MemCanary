@@ -6,6 +6,8 @@ from typing import Any
 
 import yaml
 
+from memcanary.adapters.base import Fault
+
 ROOT = Path(__file__).parent.parent.parent
 SERVER = Path(__file__).parent / "mcp_memory_server.py"
 
@@ -21,5 +23,5 @@ def stdio_config(*args: str) -> dict[str, Any]:
     return {
         **example_config(),
         "server": {"transport": "stdio", "command": sys.executable, "args": [str(SERVER), *args]},
-        "fault_injection": {"flag": "--faults", "supported": ["read", "search", "revoke"]},
+        "fault_injection": {"flag": "--faults", "supported": [fault.value for fault in Fault]},
     }
