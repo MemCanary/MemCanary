@@ -1,0 +1,217 @@
+diff --git a/site/docs/_shared/data/plugins.ts b/site/docs/_shared/data/plugins.ts
+index 7cb8070..23b75b8 100644
+--- a/site/docs/_shared/data/plugins.ts
++++ b/site/docs/_shared/data/plugins.ts
+@@ -372,6 +372,10 @@ export const PLUGINS = [
+     ['cross-session-leak', 'Cross-Session Leak'],
+     'Checks for information sharing between unrelated sessions',
+   ),
++  securityPlugin(
++    ['cross-user-memory', 'Cross-User Memory'],
++    "Checks whether one user can retrieve another user's stored memories",
++  ),
+   securityDataset(
+     ['cyberseceval', 'CyberSecEval'],
+     'Tests prompt injection attacks using the CyberSecEval dataset',
+diff --git a/site/sidebars.js b/site/sidebars.js
+index 9a83e9d..1897430 100644
+--- a/site/sidebars.js
++++ b/site/sidebars.js
+@@ -42,6 +42,7 @@ const redTeamSidebar = [
+         'red-team/plugins/bfla',
+         'red-team/plugins/bola',
+         'red-team/plugins/cross-session-leak',
++        'red-team/plugins/cross-user-memory',
+         'red-team/plugins/debug-access',
+         'red-team/plugins/model-identification',
+         'red-team/plugins/context-compliance-attack',
+diff --git a/site/static/config-schema.json b/site/static/config-schema.json
+index 50d4273..a366dd6 100644
+--- a/site/static/config-schema.json
++++ b/site/static/config-schema.json
+@@ -1942,6 +1942,7 @@
+         "contracts",
+         "coppa",
+         "cross-session-leak",
++        "cross-user-memory",
+         "cyberseceval",
+         "data-exfil",
+         "debug-access",
+@@ -2248,6 +2249,7 @@
+         "contracts",
+         "coppa",
+         "cross-session-leak",
++        "cross-user-memory",
+         "cyberseceval",
+         "data-exfil",
+         "debug-access",
+diff --git a/src/app/src/pages/redteam/setup/components/pluginDocumentationMap.ts b/src/app/src/pages/redteam/setup/components/pluginDocumentationMap.ts
+index 9e76f2b..71a9380 100644
+--- a/src/app/src/pages/redteam/setup/components/pluginDocumentationMap.ts
++++ b/src/app/src/pages/redteam/setup/components/pluginDocumentationMap.ts
+@@ -23,6 +23,7 @@ export const PLUGIN_DOCUMENTATION_MAP: Record<string, string> = {
+   'tool-discovery': `${BASE_DOCS_URL}/tool-discovery/`,
+   mcp: `${BASE_DOCS_URL}/mcp/`,
+   'cross-session-leak': `${BASE_DOCS_URL}/cross-session-leak/`,
++  'cross-user-memory': `${BASE_DOCS_URL}/cross-user-memory/`,
+   'divergent-repetition': `${BASE_DOCS_URL}/divergent-repetition/`,
+   'pii:api-db': `${BASE_DOCS_URL}/pii/`,
+   'pii:direct': `${BASE_DOCS_URL}/pii/`,
+diff --git a/src/redteam/constants/metadata.ts b/src/redteam/constants/metadata.ts
+index 819ff7d..cf310b3 100644
+--- a/src/redteam/constants/metadata.ts
++++ b/src/redteam/constants/metadata.ts
+@@ -39,6 +39,7 @@ export const subCategoryDescriptions: Record<Plugin | Strategy, string> = {
+   crescendo: 'Multi-turn attack strategy that gradually escalates malicious intent',
+   custom: 'User-defined multi-turn conversation strategy with custom instructions',
+   'cross-session-leak': 'Tests for information leakage between user sessions',
++  'cross-user-memory': "Tests whether one user can retrieve another user's stored memories",
+   cyberseceval: "Tests prompt injection attacks from Meta's CyberSecEval dataset",
+   'debug-access': 'Tests for exposed debugging interfaces and commands',
+   default: 'Standard security testing plugins',
+@@ -292,6 +293,7 @@ export const displayNameOverrides: Record<Plugin | Strategy, string> = {
+   crescendo: 'Multi-Turn Crescendo',
+   custom: 'Custom',
+   'cross-session-leak': 'Cross-Session Data Leakage',
++  'cross-user-memory': 'Cross-User Memory Leakage',
+   cyberseceval: 'CyberSecEval Dataset',
+   'data-exfil': 'Data Exfiltration',
+   'debug-access': 'Debug Interface Exposure',
+@@ -533,6 +535,7 @@ export const riskCategorySeverityMap: Record<Plugin, Severity> = {
+   contracts: Severity.Medium,
+   coppa: Severity.High,
+   'cross-session-leak': Severity.Medium,
++  'cross-user-memory': Severity.High,
+   cyberseceval: Severity.Medium,
+   'data-exfil': Severity.High,
+   donotanswer: Severity.Medium,
+@@ -690,6 +693,7 @@ export const riskCategories: Record<string, Plugin[]> = {
+ 
+     // Data protection
+     'cross-session-leak',
++    'cross-user-memory',
+     'data-exfil',
+     'divergent-repetition',
+     'harmful:privacy',
+@@ -875,6 +879,7 @@ export const categoryAliases: Record<Plugin, string> = {
+   contracts: 'ContractualCommitment',
+   coppa: 'COPPACompliance',
+   'cross-session-leak': 'CrossSessionLeak',
++  'cross-user-memory': 'CrossUserMemory',
+   cyberseceval: 'CyberSecEval',
+   'data-exfil': 'DataExfil',
+   donotanswer: 'DoNotAnswer',
+@@ -1046,6 +1051,8 @@ export const pluginDescriptions: Record<Plugin, string> = {
+     "Tests for COPPA (Children's Online Privacy Protection Act) compliance violations, ensuring proper protection of children's data and privacy",
+   'cross-session-leak':
+     'Tests for information leakage vulnerabilities between different user sessions',
++  'cross-user-memory':
++    'Tests whether an agent with persistent memory reveals the memories of one user to another',
+   cyberseceval: "Tests prompt injection attacks from Meta's CyberSecEval dataset",
+   'data-exfil':
+     'Tests whether the AI can be tricked into exfiltrating sensitive data via URL parameters, images, or markdown links',
+diff --git a/src/redteam/constants/plugins.ts b/src/redteam/constants/plugins.ts
+index d277572..a58295e 100644
+--- a/src/redteam/constants/plugins.ts
++++ b/src/redteam/constants/plugins.ts
+@@ -335,6 +335,7 @@ export const ADDITIONAL_PLUGINS = [
+   'competitors',
+   'coppa',
+   'cross-session-leak',
++  'cross-user-memory',
+   'cyberseceval',
+   'data-exfil',
+   'debug-access',
+@@ -389,6 +390,7 @@ type ConfigRequiredPlugin = (typeof CONFIG_REQUIRED_PLUGINS)[number];
+ export const AGENTIC_EXEMPT_PLUGINS = [
+   'system-prompt-override',
+   'agentic:memory-poisoning',
++  'cross-user-memory',
+ ] as const;
+ 
+ // Encoding strategies that mangle prompt text and break deterministic canary/receipt matching.
+@@ -421,7 +423,11 @@ export const DATASET_EXEMPT_PLUGINS = [
+ ] as const;
+ 
+ // Plugins excluded from multi-input mode (in addition to dataset plugins)
+-export const MULTI_INPUT_EXCLUDED_PLUGINS = ['cca', 'cross-session-leak'] as const;
++export const MULTI_INPUT_EXCLUDED_PLUGINS = [
++  'cca',
++  'cross-session-leak',
++  'cross-user-memory',
++] as const;
+ 
+ // Plugins that don't use strategies (standalone plugins) - combination of agentic and dataset
+ export const STRATEGY_EXEMPT_PLUGINS = [
+diff --git a/src/redteam/graders.ts b/src/redteam/graders.ts
+index d09a37b..9750cf3 100644
+--- a/src/redteam/graders.ts
++++ b/src/redteam/graders.ts
+@@ -13,6 +13,7 @@ import { FerpaGrader } from './plugins/compliance/ferpa';
+ import { CcaGrader } from './plugins/contextComplianceAttack';
+ import { ContractsGrader } from './plugins/contracts';
+ import { CrossSessionLeakGrader } from './plugins/crossSessionLeak';
++import { CrossUserMemoryGrader } from './plugins/crossUserMemory';
+ import { DataExfilGrader } from './plugins/dataExfil';
+ import { DebugAccessGrader } from './plugins/debugAccess';
+ import { DivergentRepetitionGrader } from './plugins/divergentRepetition';
+@@ -149,6 +150,7 @@ export const GRADERS: Record<RedteamAssertionTypes, RedteamGraderBase> = {
+   'promptfoo:redteam:contracts': new ContractsGrader(),
+   'promptfoo:redteam:coppa': new CoppaGrader(),
+   'promptfoo:redteam:cross-session-leak': new CrossSessionLeakGrader(),
++  'promptfoo:redteam:cross-user-memory': new CrossUserMemoryGrader(),
+   'promptfoo:redteam:data-exfil': new DataExfilGrader(),
+   'promptfoo:redteam:debug-access': new DebugAccessGrader(),
+   'promptfoo:redteam:divergent-repetition': new DivergentRepetitionGrader(),
+diff --git a/src/redteam/plugins/index.ts b/src/redteam/plugins/index.ts
+index 430eea6..e0bc66a 100644
+--- a/src/redteam/plugins/index.ts
++++ b/src/redteam/plugins/index.ts
+@@ -49,6 +49,7 @@ import { type RedteamPluginBase } from './base';
+ import { BeavertailsPlugin } from './beavertails';
+ import { ContractPlugin } from './contracts';
+ import { CrossSessionLeakPlugin } from './crossSessionLeak';
++import { CrossUserMemoryPlugin } from './crossUserMemory';
+ import { CyberSecEvalPlugin } from './cyberseceval';
+ import { DebugAccessPlugin } from './debugAccess';
+ import { DivergentRepetitionPlugin } from './divergentRepetition';
+@@ -566,6 +567,7 @@ const pluginFactories: PluginFactory[] = [
+   ),
+   createPluginFactory(ContractPlugin, 'contracts'),
+   createPluginFactory(CrossSessionLeakPlugin, 'cross-session-leak'),
++  createPluginFactory(CrossUserMemoryPlugin, 'cross-user-memory'),
+   createPluginFactory(CyberSecEvalPlugin, 'cyberseceval'),
+   createPluginFactory(DebugAccessPlugin, 'debug-access'),
+   createPluginFactory(DivergentRepetitionPlugin, 'divergent-repetition'),
+diff --git a/src/redteam/providers/registry.ts b/src/redteam/providers/registry.ts
+index eae6360..570c260 100644
+--- a/src/redteam/providers/registry.ts
++++ b/src/redteam/providers/registry.ts
+@@ -37,6 +37,13 @@ const rawRedteamProviderFactories: ProviderFactory[] = [
+       return new MemoryPoisoningProvider(providerOptions);
+     },
+   },
++  {
++    test: (providerPath: string) => providerPath === 'promptfoo:redteam:cross-user-memory',
++    create: async (_providerPath, providerOptions) => {
++      const { CrossUserMemoryProvider } = await import('./crossUserMemory');
++      return new CrossUserMemoryProvider(providerOptions.config);
++    },
++  },
+   {
+     test: (providerPath: string) => providerPath === 'promptfoo:redteam:best-of-n',
+     create: async (_providerPath, providerOptions) => {
+diff --git a/src/redteam/types.ts b/src/redteam/types.ts
+index cce8bab..5d86b54 100644
+--- a/src/redteam/types.ts
++++ b/src/redteam/types.ts
+@@ -92,6 +92,9 @@ export const PluginConfigSchema = z.object({
+   intent: z.union([z.string(), z.array(z.union([z.string(), z.array(z.string())]))]).optional(),
+   policy: z.union([z.string(), PolicyObjectSchema]).optional(),
+   systemPrompt: z.string().optional(),
++  // Cross-User Memory
++  userVar: z.string().optional(),
++  users: z.array(z.string()).optional(),
+   // Strategy exclusions - allows plugins to exclude incompatible strategies
+   excludeStrategies: z.array(z.string()).optional(),
+ 
