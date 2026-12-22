@@ -115,10 +115,10 @@ tasks from this work are in the shared sections below.
 - [x] L7.3 Metadata in the SVG
 - [x] L7.4 Action input and README section
 - [x] L7.5 Badge tests
-- [ ] L8.1 Quickstart notebook
-- [ ] L8.2 Notebook test in CI
-- [ ] L8.3 Devcontainer
-- [ ] L8.4 README badges
+- [x] L8.1 Quickstart notebook
+- [x] L8.2 Notebook test in CI
+- [x] L8.3 Devcontainer
+- [x] L8.4 README badges
 - [ ] L9.1 Read promptfoo's plugin conventions
 - [ ] L9.2 Contribution in `integrations/promptfoo/upstream/`
 - [ ] L9.3 PR description and steps to submit
@@ -167,6 +167,7 @@ tasks from this work are in the shared sections below.
 - L3: `validate-config` problems exit with 2, as they are configuration errors.
 - L4: the CI page stays at `docs/ci.md`, because other pages and the README link to it.
 - L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
+- L8: `nbclient` needs `ipykernel`, which the owner approved as a development dependency.
 - L7: a run that tested nothing gets a grey badge. Red would claim a leak, and yellow would claim that something passed.
 - L6: LlamaIndex uses our offline embedder and not `MockEmbedding`, which gives every text the same vector, so a search
   could not prefer the right item.
@@ -184,6 +185,7 @@ In this order:
 - [x] Merge the PRs in number order: #1, #2, #3, #4, #5, #6, #7, #8. Each is based on the one before it, so check that
       GitHub has retargeted the next PR to `main` before merging it.
 - [ ] Make the repository public. Badges, `pip install` from GitHub and the Action only work for others after that.
+- [ ] After that, open the Colab and Codespaces links in the README once. They need a public repository.
 - [ ] Configure a trusted publisher on PyPI for `release.yml`, then push the tag `v0.1.0`. Set the date in
       `CHANGELOG.md` first.
 - [ ] Push a container image built from `Dockerfile`.
@@ -193,6 +195,8 @@ In this order:
 - [ ] Choose a website or domain.
 - [ ] Render the demo GIF with [vhs](https://github.com/charmbracelet/vhs): `vhs assets/demo.tape`. Then show
       `assets/demo.gif` in the README instead of the text output.
+- [x] Decide whether to approve `ipykernel` as a development dependency, to test the notebook with `nbclient`.
+- [ ] Provide a model API key, to run the Letta and Cognee adapters with a real model.
 - [ ] Provide a Zep API key, to test that adapter for real.
 - [ ] Provide the MemLeak and PiSAs dataset files, to write their importers.
 - [ ] Decide on the docs tool: Material for MkDocs announces its end of life for May 2027 and names Zensical as successor.

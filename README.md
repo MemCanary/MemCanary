@@ -73,6 +73,11 @@ pip install "git+https://github.com/MemCanary/MemCanary"
 # pip install memcanary    # once it is on PyPI
 ```
 
+Or try it without installing anything:
+
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MemCanary/MemCanary/blob/main/examples/notebooks/quickstart.ipynb)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/MemCanary/MemCanary)
+
 See it work, with no setup:
 
 ```sh
