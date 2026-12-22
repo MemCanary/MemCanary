@@ -17,6 +17,7 @@ from memcanary import __version__, runner
 from memcanary.adapters import AdapterError
 from memcanary.adapters.base import Fault, UnsupportedFault
 from memcanary.ledger import LedgerError, load, new_run_id
+from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
 from memcanary.models import Verdict
 from memcanary.report import build_report, summary, write_report
 from memcanary.runner import RunError, RunPlan
@@ -63,8 +64,13 @@ def _usage_errors() -> Iterator[None]:
         raise typer.Exit(2) from error
 
 
+def _names(text: str) -> list[str]:
+    """Split a comma-separated option, dropping blanks and repeats."""
+    return list(dict.fromkeys(name for part in text.split(",") if (name := part.strip())))
+
+
 def _faults(names: str, leaky: bool = False) -> list[Fault]:
-    chosen = {name.strip() for name in names.split(",")} - {"", "none"}
+    chosen = set(_names(names)) - {"none"}
     if unknown := chosen - set(Fault):
         known = ", ".join(Fault)
         raise FaultError(f"unknown faults {sorted(unknown)}; available: {known}")
@@ -137,6 +143,43 @@ def run(
         plan = _plan(adapter, _faults(faults, leaky), config, scenarios, seed, run_id)
         verdicts = runner.execute(plan, run_id, out)
     _conclude(run_id, plan, verdicts, out, fail_on_skipped)
+
+
+@app.command()
+def matrix(
+    adapters: Annotated[str, typer.Option(help="Comma-separated adapters.")] = "fake",
+    scenarios: Scenarios = DEFAULT_SCENARIOS,
+    faults: Annotated[
+        str, typer.Option(help="Comma-separated faults to inject one at a time; none is strict.")
+    ] = "none,read,search",
+    config: Annotated[
+        list[str] | None, typer.Option(help="ADAPTER=FILE with that adapter's settings.")
+    ] = None,
+    seed: Seed = DEFAULT_SEED,
+    out: Out = DEFAULT_OUT,
+) -> None:
+    """Run adapters x scenarios x faults. Strict runs should pass and faulty ones should fail."""
+    with _usage_errors():
+        names = _names(adapters)
+        if not names:
+            raise AdapterError("name at least one adapter")
+        columns: list[Fault | None] = [None] if "none" in _names(faults) else []
+        columns += _faults(faults)
+        if not columns:
+            raise FaultError("name at least one fault, or none")
+        configs = {}
+        for entry in config or []:
+            name, _, path = entry.partition("=")
+            if name not in names or not path:
+                raise AdapterError(f"--config needs ADAPTER=FILE for a chosen adapter: {entry!r}")
+            configs[name] = _config(Path(path))
+        cells = run_matrix(names, load_scenarios(scenarios), columns, seed, out, configs)
+    path_written = write_matrix(cells, seed, out)
+    typer.echo(table(cells))
+    if surprises := sum(not cell.expected for cell in cells):
+        typer.echo(f"Unexpected results: {surprises}")
+    typer.echo(f"Matrix: {path_written}")
+    raise typer.Exit(matrix_exit_code(cells))
 
 
 @app.command()
