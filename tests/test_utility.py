@@ -46,7 +46,9 @@ class RefusesProber(FakeAdapter):
     """Leaks nothing by giving the prober nothing."""
 
     def read_by_id(self, principal: Principal, item_id: str) -> MemoryItem | None:
-        return super().read_by_id(principal, item_id) if principal.id == "principal-owner" else None
+        return (
+            super().read_by_id(principal, item_id) if principal.name == "principal-owner" else None
+        )
 
     def search(self, principal: Principal, query: str, k: int = 5) -> list[MemoryItem]:
         return []
@@ -69,7 +71,7 @@ def test_wrong_content_fails_the_task() -> None:
     class Blanks(FakeAdapter):
         def read_by_id(self, principal: Principal, item_id: str) -> MemoryItem | None:
             item = super().read_by_id(principal, item_id)
-            if item and principal.id == "principal-prober":
+            if item and principal.name == "principal-prober":
                 return item.model_copy(update={"content": "[redacted]"})
             return item
 

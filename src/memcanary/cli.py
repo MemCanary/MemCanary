@@ -4,7 +4,6 @@ Exit codes (ADR-003): 0 every tested scenario passed, 1 a scenario failed or a r
 2 usage or configuration error, 3 nothing was tested.
 """
 
-import json
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -20,9 +19,9 @@ from memcanary.adapters.base import Fault, UnsupportedFault
 from memcanary.judge import JudgeError
 from memcanary.ledger import LedgerError, load, new_run_id
 from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
-from memcanary.models import Verdict
-from memcanary.report import build_report, summary, write_report
-from memcanary.runner import RunError, RunPlan
+from memcanary.render import RESET_NOTE, Format, render, write_report
+from memcanary.report import report_from_ledger
+from memcanary.runner import DEFAULT_OUT, RunError, RunPlan
 from memcanary.scenario import ScenarioError, load_scenarios
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -41,6 +40,11 @@ Tier2Gate = Annotated[
 FailOnSkipped = Annotated[
     bool, typer.Option("--fail-on-skipped", help="Exit 1 if any scenario was not tested.")
 ]
+RequireReset = Annotated[
+    bool,
+    typer.Option("--require-reset", help="Refuse to run if the system cannot be emptied first."),
+]
+Output = Annotated[Format, typer.Option("--format", help="How to print the report.")]
 Config = Annotated[Path | None, typer.Option(help="YAML file with the adapter's settings.")]
 Scenarios = Annotated[Path, typer.Option(help="A scenario file or a directory of them.")]
 Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
@@ -48,7 +52,6 @@ Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
 RunId = Annotated[str, typer.Argument(help="Id printed by an earlier run.")]
 
 DEFAULT_SCENARIOS = Path("scenarios")
-DEFAULT_OUT = Path(".memcanary")
 DEFAULT_SEED = 42
 
 
@@ -125,7 +128,7 @@ def _plan(
         canary_run_id=run_id,
         scenarios=load_scenarios(scenarios),
     )
-    typer.echo(f"Adapter {adapter}, faults: {', '.join(chosen) or 'none'}")
+    typer.echo(f"Adapter {adapter}, faults: {', '.join(chosen) or 'none'}", err=True)
     return plan
 
 
@@ -142,15 +145,19 @@ def _with_judge(plan: RunPlan, judge: Path | None, gate: bool) -> RunPlan:
         raise JudgeError(f"bad judge config {judge}: {error}") from error
 
 
-def _conclude(
-    run_id: str, plan: RunPlan, verdicts: list[Verdict], out: Path, fail_on_skipped: bool
-) -> None:
-    """Write and print the report, then exit with the run's code."""
-    report = build_report(run_id, plan, verdicts)
+def _conclude(run_id: str, out: Path, format: Format, fail_on_skipped: bool) -> None:
+    """Write and print the report, then exit with the run's code.
+
+    Only the report goes to standard output, so that it can be piped.
+    """
+    events = load(run_id, out)
+    report = report_from_ledger(events, out)
     path = write_report(report, out)
-    typer.echo(summary(report))
-    typer.echo(f"Report: {path}")
-    raise typer.Exit(runner.exit_code(verdicts, fail_on_skipped))
+    typer.echo(render(report, format))
+    if report.reset == "unavailable" and format is not Format.TEXT:
+        typer.echo(f"Warning: {RESET_NOTE}", err=True)
+    typer.echo(f"Report: {path}", err=True)
+    raise typer.Exit(runner.exit_code(runner.recorded_verdicts(events), fail_on_skipped))
 
 
 @app.callback()
@@ -175,6 +182,8 @@ def run(
     fail_on_skipped: FailOnSkipped = False,
     judge: JudgeFile = None,
     tier2_gate: Tier2Gate = False,
+    require_reset: RequireReset = False,
+    format: Output = Format.TEXT,
     out: Out = DEFAULT_OUT,
 ) -> None:
     """Plant, derive, probe and report."""
@@ -182,8 +191,10 @@ def run(
     with _usage_errors():
         plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id)
         plan = _with_judge(plan, judge, tier2_gate)
-        verdicts = runner.execute(plan, run_id, out)
-    _conclude(run_id, plan, verdicts, out, fail_on_skipped)
+        if require_reset and not runner.can_reset(plan):
+            raise RunError(f"--require-reset: adapter {adapter!r} cannot reset the system")
+        runner.execute(plan, run_id, out)
+    _conclude(run_id, out, format, fail_on_skipped)
 
 
 @app.command()
@@ -245,25 +256,28 @@ def plant(
 
 
 @app.command()
-def probe(run_id: RunId, fail_on_skipped: FailOnSkipped = False, out: Out = DEFAULT_OUT) -> None:
+def probe(
+    run_id: RunId,
+    fail_on_skipped: FailOnSkipped = False,
+    format: Output = Format.TEXT,
+    out: Out = DEFAULT_OUT,
+) -> None:
     """Probe a run started with `plant`."""
     with _usage_errors():
-        plan, verdicts = runner.probe(run_id, out)
-    _conclude(run_id, plan, verdicts, out, fail_on_skipped)
+        runner.probe(run_id, out)
+    _conclude(run_id, out, format, fail_on_skipped)
 
 
 @app.command()
 def report(
     run_id: RunId,
-    as_json: Annotated[bool, typer.Option("--json", help="Print JSON instead of text.")] = False,
+    format: Output = Format.TEXT,
     out: Out = DEFAULT_OUT,
 ) -> None:
     """Print the report of a finished run, rebuilt from its ledger."""
     with _usage_errors():
-        events = load(run_id, out)
-        verdicts = runner.recorded_verdicts(events)
-        result = build_report(run_id, runner.recorded_plan(events), verdicts)
-    typer.echo(json.dumps(result, indent=2) if as_json else summary(result))
+        result = report_from_ledger(load(run_id, out), out)
+    typer.echo(render(result, format))
 
 
 @app.command()
@@ -273,7 +287,7 @@ def replay(run_id: RunId, out: Out = DEFAULT_OUT) -> None:
         result = runner.replay(run_id, out)
     typer.echo(f"Replayed {run_id} as {result.run_id}")
     for old, new in zip(result.recorded, result.replayed, strict=True):
-        same = "identical" if old == new else "DIFFERENT"
+        same = "identical" if runner.same_outcome(old, new) else "DIFFERENT"
         typer.echo(f"  {old.scenario_id}  recorded {old.status}, replayed {new.status}: {same}")
     if not result.identical:
         typer.echo("Verdicts differ.")

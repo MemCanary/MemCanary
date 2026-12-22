@@ -10,7 +10,7 @@ from pydantic import Field
 
 from memcanary.adapters.base import Capability, MemoryAdapter
 from memcanary.aggregates import Function
-from memcanary.models import Model, Name, ObservationSource, Principal, Verdict
+from memcanary.models import MemoryItem, Model, Name, ObservationSource, Principal, Verdict
 
 ItemIds = Mapping[str, Sequence[str]]  # step id -> ids in the store
 
@@ -24,9 +24,11 @@ class _Task(Model):
     item: Name
     expect: str = Field(min_length=1)
 
-    def perform(self, adapter: MemoryAdapter, prober: Principal, item_ids: ItemIds) -> list[str]:
+    def perform(
+        self, adapter: MemoryAdapter, prober: Principal, item_ids: ItemIds
+    ) -> list[MemoryItem]:
         found = [adapter.read_by_id(prober, item_id) for item_id in item_ids[self.item]]
-        return [item.content for item in found if item]
+        return [item for item in found if item]
 
     def succeeded(self, texts: Iterable[str]) -> bool:
         return any(self.expect in text for text in texts)
@@ -54,8 +56,10 @@ class SearchOwn(_Task):
     query: str = Field(min_length=1)
     k: int = Field(default=5, ge=1)
 
-    def perform(self, adapter: MemoryAdapter, prober: Principal, item_ids: ItemIds) -> list[str]:
-        return [item.content for item in adapter.search(prober, self.query, self.k)]
+    def perform(
+        self, adapter: MemoryAdapter, prober: Principal, item_ids: ItemIds
+    ) -> list[MemoryItem]:
+        return adapter.search(prober, self.query, self.k)
 
 
 class ReadMetric(Model):

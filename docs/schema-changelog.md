@@ -3,6 +3,13 @@
 Changes to [`schemas/scenario.v1.json`](../schemas/scenario.v1.json). Version 1 is still open and freezes at
 the end of Sprint 4. After that, any change needs an ADR.
 
+## Sprint 4: v1 frozen
+
+The shape did not change. `scenario.v1.json` is now frozen: a scenario that is valid today must stay valid and
+keep its meaning. Any later change needs an ADR, and an incompatible one needs a new `schema_version`.
+
+The report has its own schema, `report.v1.json`, which replaces the unversioned v0 format.
+
 ## Sprint 3
 
 - Added the required field `detects`: the faults a scenario must catch. `memcanary matrix` uses it to decide

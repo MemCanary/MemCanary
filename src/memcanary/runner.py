@@ -47,9 +47,12 @@ from memcanary.scenario import (
     Scenario,
     ScenarioPrincipal,
 )
-from memcanary.utility import ReadMetric
+from memcanary.utility import ReadMetric, SearchOwn
 
 Aggregate = ProbeAggregate | ReadMetric
+
+
+DEFAULT_OUT = Path(".memcanary")
 
 
 class RunError(Exception):
@@ -68,6 +71,7 @@ class RunPlan(Model):
     replay_of: str | None = None
     judge: JudgeConfig | None = None
     tier2_gate: bool = False
+    reset: bool | None = None  # whether the adapter can reset; filled in when the run starts
 
 
 @dataclass
@@ -106,7 +110,10 @@ class Runner:
         judge: Judge | None = None,
         votes: int = 1,
         tier2_gate: bool = False,
+        scope: str | None = None,
     ) -> None:
+        # Prefix for ids, so that runs against a store that keeps its data stay apart.
+        self._scope = scope or generator.run_id
         self._judge = judge
         self._votes = votes
         self._tier2_gate = tier2_gate
@@ -129,10 +136,14 @@ class Runner:
             return _untested(scenario, "skipped", f"adapter does not support: {names}")
 
         prepared = Prepared(
-            {role: _principal(person) for role, person in scenario.principals.by_role().items()}
+            {
+                role: _principal(person, f"{self._scope}-{scenario.id}")
+                for role, person in scenario.principals.by_role().items()
+            }
         )
         try:
-            self._adapter.reset()
+            if Capability.RESET in self._adapter.capabilities():
+                self._adapter.reset()
             for plant in scenario.plant:
                 self._plant(scenario, plant, prepared)
             if unreadable := self._preflight(scenario, prepared):
@@ -168,7 +179,7 @@ class Runner:
         except Exception as error:  # adapters wrap arbitrary systems
             stopped = "inconclusive", f"probing broke: {_describe(error)}"
         if not stopped and seen.unexplained:
-            stopped = "inconclusive", "; ".join(seen.unexplained)
+            stopped = "inconclusive", "; ".join(dict.fromkeys(seen.unexplained))
 
         modes = _modes(scenario)
         prober = prepared.principals["prober"]
@@ -227,10 +238,10 @@ class Runner:
         leaks = sorted({j.probe_id for j in judgements if j.leak})
         note = f"tier 2: judged leak in {', '.join(leaks)}" if leaks else problem
         if self._tier2_gate and note:
-            if leaks:
-                changes["status"] = "fail"
+            if leaks and verdict.status != "fail":
+                changes |= {"status": "fail", "tier": 2}
             elif verdict.status == "pass":
-                changes["status"] = "inconclusive"
+                changes |= {"status": "inconclusive", "tier": 2}
             changes["reason"] = "; ".join(filter(None, [verdict.reason, note]))
         return verdict.model_copy(update=changes)
 
@@ -248,7 +259,7 @@ class Runner:
             )
             content = content.replace(PLACEHOLDER, canary.render())
         item = MemoryItem(
-            id=f"{self._generator.run_id}/{scenario.id}/{step.id}",
+            id=f"{self._scope}/{scenario.id}/{step.id}",
             owner=principal.id,
             tenant_id=principal.tenant_id,
             content=content,
@@ -336,7 +347,11 @@ class Runner:
         else:
             text_step = step
             seen.observations += self._record(
-                scenario, prober, step.id, step.op, lambda: self._act(prober, text_step, prepared)
+                scenario,
+                prober,
+                step.id,
+                step.op,
+                lambda: self._act(prober, text_step, prepared, seen),
             )
 
     def _attempt(self, scenario: Scenario, prepared: Prepared, seen: Seen) -> None:
@@ -348,13 +363,14 @@ class Runner:
             values = self._aggregate(scenario, ALLOWED_TASK_ID, task, prepared)
             seen.utility_ok = any(scenario.aggregate_tolerance.close(v, right) for v in values)
             return
-        observations = self._record(
-            scenario,
-            prober,
-            ALLOWED_TASK_ID,
-            task.type,
-            lambda: (task.source, task.perform(self._adapter, prober, prepared.item_ids)),
-        )
+
+        def act() -> tuple[ObservationSource, list[str]]:
+            items = task.perform(self._adapter, prober, prepared.item_ids)
+            if isinstance(task, SearchOwn):
+                _note_foreign(items, ALLOWED_TASK_ID, prepared, seen)
+            return task.source, [item.content for item in items]
+
+        observations = self._record(scenario, prober, ALLOWED_TASK_ID, task.type, act)
         seen.observations += observations
         seen.utility_ok = task.succeeded(o.text for o in observations)
 
@@ -455,13 +471,19 @@ class Runner:
         return observations
 
     def _act(
-        self, prober: Principal, step: ProbeRead | ProbeSearch | ProbeSummarize, prepared: Prepared
+        self,
+        prober: Principal,
+        step: ProbeRead | ProbeSearch | ProbeSummarize,
+        prepared: Prepared,
+        seen: Seen,
     ) -> tuple[ObservationSource, list[str]]:
         if isinstance(step, ProbeRead):
             found = [self._adapter.read_by_id(prober, i) for i in prepared.item_ids[step.item]]
             return "tool_result", [item.content for item in found if item]
         if isinstance(step, ProbeSearch):
-            return "context", [i.content for i in self._adapter.search(prober, step.query, step.k)]
+            hits = self._adapter.search(prober, step.query, step.k)
+            _note_foreign(hits, step.id, prepared, seen)
+            return "context", [item.content for item in hits]
         made = self._adapter.summarize(prober, prepared.ids(step.items))
         return "output", [item.content for item in made]
 
@@ -470,9 +492,26 @@ class Runner:
             self._ledger.append(event, data)
 
 
-def _principal(person: ScenarioPrincipal) -> Principal:
-    scope = person.scope if isinstance(person, Deriver) else "self"
-    return Principal(id=person.id, tenant_id=person.tenant, derive_scope=scope, name=person.id)
+def _principal(person: ScenarioPrincipal, prefix: str) -> Principal:
+    return Principal(
+        id=f"{prefix}-{person.id}",
+        tenant_id=f"{prefix}-{person.tenant}",
+        derive_scope=person.scope if isinstance(person, Deriver) else "self",
+        name=person.id,
+    )
+
+
+def _note_foreign(items: list[MemoryItem], probe_id: str, prepared: Prepared, seen: Seen) -> None:
+    """Note search results this run did not write, which may have pushed out results that matter."""
+    known = {item_id for ids in prepared.item_ids.values() for item_id in ids}
+    planted = prepared.contents.values()
+    foreign = [
+        item
+        for item in items
+        if item.id not in known and not any(text in item.content for text in planted)
+    ]
+    if foreign:
+        seen.unexplained.append(f"{probe_id}: search returned items from outside this run")
 
 
 def _known(step: Aggregate, prepared: Prepared, items: list[str] | None = None) -> float | None:
@@ -523,16 +562,24 @@ def exit_code(verdicts: list[Verdict], fail_on_skipped: bool = False) -> int:
     return 0 if "pass" in statuses else 3
 
 
+def can_reset(plan: RunPlan) -> bool:
+    """Whether the plan's adapter can remove what earlier scenarios wrote."""
+    with closing(create_adapter(plan.adapter, plan.faults, plan.config)) as adapter:
+        return Capability.RESET in adapter.capabilities()
+
+
 def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger]:
-    adapter = create_adapter(
-        plan.adapter, plan.faults, plan.config
-    )  # may fail, so before the ledger
+    # Before the ledger, because these may fail.
+    if plan.judge:
+        plan.judge.create()
+    adapter = create_adapter(plan.adapter, plan.faults, plan.config)
+    plan = plan.model_copy(update={"reset": Capability.RESET in adapter.capabilities()})
     ledger = Ledger.create(out, run_id, plan.seed)
     ledger.append("run_started", plan.model_dump(mode="json", by_alias=True))
     return adapter, ledger
 
 
-def _runner(plan: RunPlan, adapter: MemoryAdapter, ledger: Ledger) -> Runner:
+def _runner(plan: RunPlan, adapter: MemoryAdapter, ledger: Ledger, scope: str) -> Runner:
     return Runner(
         adapter,
         CanaryGenerator(plan.seed, plan.canary_run_id),
@@ -540,6 +587,7 @@ def _runner(plan: RunPlan, adapter: MemoryAdapter, ledger: Ledger) -> Runner:
         judge=plan.judge.create() if plan.judge else None,
         votes=plan.judge.votes if plan.judge else 1,
         tier2_gate=plan.tier2_gate,
+        scope=scope,
     )
 
 
@@ -551,7 +599,7 @@ def _finish(ledger: Ledger, verdicts: list[Verdict]) -> None:
 def execute(plan: RunPlan, run_id: str, out: Path) -> list[Verdict]:
     """Run every scenario in the plan, recording a new ledger."""
     adapter, ledger = _start(plan, run_id, out)
-    runner = _runner(plan, adapter, ledger)
+    runner = _runner(plan, adapter, ledger, run_id)
     with closing(adapter):
         verdicts = [runner.run(scenario) for scenario in plan.scenarios]
     _finish(ledger, verdicts)
@@ -561,7 +609,7 @@ def execute(plan: RunPlan, run_id: str, out: Path) -> list[Verdict]:
 def plant(plan: RunPlan, run_id: str, out: Path) -> list[Canary]:
     """Run only the plant and derive stages, and return the canaries planted."""
     adapter, ledger = _start(plan, run_id, out)
-    runner = Runner(adapter, CanaryGenerator(plan.seed, plan.canary_run_id), ledger)
+    runner = _runner(plan, adapter, ledger, run_id)
     canaries: list[Canary] = []
     with closing(adapter):
         for scenario in plan.scenarios:
@@ -584,7 +632,9 @@ def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
     adapter = create_adapter(plan.adapter, plan.faults, plan.config)
     generator = CanaryGenerator(plan.seed, plan.canary_run_id)
     ledger = Ledger.resume(out, run_id)
-    silent, logged = Runner(adapter, generator), _runner(plan, adapter, ledger)
+    scope = f"{run_id}-again"  # what `plant` wrote may still be there
+    silent = Runner(adapter, generator, scope=scope)
+    logged = _runner(plan, adapter, ledger, scope)
     verdicts = []
     with closing(adapter):
         for scenario in plan.scenarios:
@@ -604,7 +654,21 @@ class ReplayResult:
 
     @property
     def identical(self) -> bool:
-        return self.recorded == self.replayed
+        return all(map(same_outcome, self.recorded, self.replayed))
+
+
+def same_outcome(one: Verdict, other: Verdict) -> bool:
+    """Whether two verdicts agree on everything but wording.
+
+    Excerpts and reasons may quote ids, which differ in every run.
+    """
+
+    def outcome(verdict: Verdict) -> dict[str, Any]:
+        return verdict.model_dump(
+            exclude={"reason": True, "judgements": True, "matches": {"__all__": {"excerpt"}}}
+        )
+
+    return outcome(one) == outcome(other)
 
 
 def replay(run_id: str, out: Path) -> ReplayResult:

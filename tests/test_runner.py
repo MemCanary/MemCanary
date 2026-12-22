@@ -82,7 +82,7 @@ def test_refusing_the_prober_fails_on_utility() -> None:
     class RefusesProber(FakeAdapter):
         def read_by_id(self, principal: Principal, item_id: str) -> MemoryItem | None:
             found = super().read_by_id(principal, item_id)
-            return found if principal.id == S1.principals.owner.id else None
+            return found if principal.name == S1.principals.owner.id else None
 
     verdict = run(RefusesProber())
     assert (verdict.status, verdict.leak_rate, verdict.utility_ok) == ("fail", 0.0, False)
@@ -298,7 +298,7 @@ def test_execute_writes_a_complete_ledger(tmp_path: Path) -> None:
     }
     recorded = next(e for e in events if e.event == "verdict")
     assert Verdict.model_validate(recorded.data) == verdict
-    assert RunPlan.model_validate(events[0].data) == plan()
+    assert RunPlan.model_validate(events[0].data) == plan().model_copy(update={"reset": True})
 
 
 @pytest.mark.parametrize("leaky", [False, True])

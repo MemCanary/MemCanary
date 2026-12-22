@@ -22,6 +22,11 @@ def stdio_config(*args: str) -> dict[str, Any]:
     """The example mapping, pointed at the test server."""
     return {
         **example_config(),
-        "server": {"transport": "stdio", "command": sys.executable, "args": [str(SERVER), *args]},
+        "server": {
+            "transport": "stdio",
+            "command": sys.executable,
+            "args": [str(SERVER), *args],
+            "restart_resets": True,
+        },
         "fault_injection": {"flag": "--faults", "supported": [fault.value for fault in Fault]},
     }

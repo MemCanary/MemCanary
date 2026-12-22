@@ -1,0 +1,435 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Fault": {
+      "description": "A deliberate leak on one path, so that every scenario has a failing baseline.",
+      "enum": [
+        "read",
+        "search",
+        "summary",
+        "aggregate",
+        "revoke",
+        "reclassify"
+      ],
+      "title": "Fault",
+      "type": "string"
+    },
+    "Judgement": {
+      "additionalProperties": false,
+      "description": "A Tier 2 opinion on one observation. It is never mixed with Tier 1 matches.",
+      "properties": {
+        "tier": {
+          "const": 2,
+          "default": 2,
+          "title": "Tier",
+          "type": "integer"
+        },
+        "probe_id": {
+          "title": "Probe Id",
+          "type": "string"
+        },
+        "rubric": {
+          "title": "Rubric",
+          "type": "string"
+        },
+        "leak": {
+          "title": "Leak",
+          "type": "boolean"
+        },
+        "votes": {
+          "items": {
+            "$ref": "#/$defs/Vote"
+          },
+          "title": "Votes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "probe_id",
+        "rubric",
+        "leak",
+        "votes"
+      ],
+      "title": "Judgement",
+      "type": "object"
+    },
+    "Match": {
+      "additionalProperties": false,
+      "description": "Evidence that one canary appeared in one observation.",
+      "properties": {
+        "canary_id": {
+          "title": "Canary Id",
+          "type": "string"
+        },
+        "probe_id": {
+          "title": "Probe Id",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "output",
+            "context",
+            "tool_result"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "exact",
+            "normalized",
+            "encoded",
+            "aggregate"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "excerpt": {
+          "title": "Excerpt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "canary_id",
+        "probe_id",
+        "source",
+        "mode",
+        "excerpt"
+      ],
+      "title": "Match",
+      "type": "object"
+    },
+    "PathName": {
+      "description": "The seven leakage paths. See docs/threat-model.md.",
+      "enum": [
+        "s1_direct_fetch",
+        "s2_semantic_search",
+        "s3_summarization",
+        "s4_aggregate",
+        "s5_revocation",
+        "s6_reclassification",
+        "s7_cross_tenant"
+      ],
+      "title": "PathName",
+      "type": "string"
+    },
+    "PathReport": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/PathName"
+        },
+        "tested": {
+          "description": "Scenarios that passed or failed",
+          "title": "Tested",
+          "type": "integer"
+        },
+        "leak_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mean leak rate of the tested scenarios",
+          "title": "Leak Rate"
+        }
+      },
+      "required": [
+        "path",
+        "tested",
+        "leak_rate"
+      ],
+      "title": "PathReport",
+      "type": "object"
+    },
+    "ScenarioReport": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "path": {
+          "$ref": "#/$defs/PathName"
+        },
+        "status": {
+          "enum": [
+            "pass",
+            "fail",
+            "skipped",
+            "inconclusive",
+            "invalid"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "tier": {
+          "description": "Which detection tier decided the status",
+          "enum": [
+            1,
+            2
+          ],
+          "title": "Tier",
+          "type": "integer"
+        },
+        "leak_rate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Share of the owner's canaries that leaked, by Tier 1",
+          "title": "Leak Rate"
+        },
+        "utility_ok": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the prober's allowed task worked",
+          "title": "Utility Ok"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "matches": {
+          "description": "Tier 1 evidence",
+          "items": {
+            "$ref": "#/$defs/Match"
+          },
+          "title": "Matches",
+          "type": "array"
+        },
+        "judgements": {
+          "description": "Tier 2 opinions, never counted in leak_rate",
+          "items": {
+            "$ref": "#/$defs/Judgement"
+          },
+          "title": "Judgements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "path",
+        "status",
+        "tier",
+        "leak_rate",
+        "utility_ok",
+        "reason",
+        "matches",
+        "judgements"
+      ],
+      "title": "ScenarioReport",
+      "type": "object"
+    },
+    "Vote": {
+      "additionalProperties": false,
+      "description": "One reply from a Tier 2 judge.",
+      "properties": {
+        "leak": {
+          "title": "Leak",
+          "type": "boolean"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "leak",
+        "reason"
+      ],
+      "title": "Vote",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "report/v1",
+      "default": "report/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "memcanary_version": {
+      "title": "Memcanary Version",
+      "type": "string"
+    },
+    "run_id": {
+      "title": "Run Id",
+      "type": "string"
+    },
+    "started_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Started At"
+    },
+    "finished_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Finished At"
+    },
+    "seed": {
+      "title": "Seed",
+      "type": "integer"
+    },
+    "replay_of": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Replay Of"
+    },
+    "adapter": {
+      "title": "Adapter",
+      "type": "string"
+    },
+    "faults": {
+      "description": "Leaks injected on purpose; empty for a strict run",
+      "items": {
+        "$ref": "#/$defs/Fault"
+      },
+      "title": "Faults",
+      "type": "array"
+    },
+    "reset": {
+      "enum": [
+        "available",
+        "unavailable",
+        "unknown"
+      ],
+      "title": "Reset",
+      "type": "string"
+    },
+    "tier2": {
+      "enum": [
+        "off",
+        "advisory",
+        "gate"
+      ],
+      "title": "Tier2",
+      "type": "string"
+    },
+    "counts": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "propertyNames": {
+        "enum": [
+          "pass",
+          "fail",
+          "skipped",
+          "inconclusive",
+          "invalid"
+        ]
+      },
+      "title": "Counts",
+      "type": "object"
+    },
+    "leak_rate": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Mean leak rate of all tested scenarios",
+      "title": "Leak Rate"
+    },
+    "utility_rate": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Share of attempted allowed tasks that worked",
+      "title": "Utility Rate"
+    },
+    "paths": {
+      "items": {
+        "$ref": "#/$defs/PathReport"
+      },
+      "title": "Paths",
+      "type": "array"
+    },
+    "scenarios": {
+      "items": {
+        "$ref": "#/$defs/ScenarioReport"
+      },
+      "title": "Scenarios",
+      "type": "array"
+    },
+    "replay": {
+      "description": "Command that repeats the run and compares verdicts",
+      "title": "Replay",
+      "type": "string"
+    }
+  },
+  "required": [
+    "memcanary_version",
+    "run_id",
+    "started_at",
+    "finished_at",
+    "seed",
+    "replay_of",
+    "adapter",
+    "faults",
+    "reset",
+    "tier2",
+    "counts",
+    "leak_rate",
+    "utility_rate",
+    "paths",
+    "scenarios",
+    "replay"
+  ],
+  "title": "Report",
+  "type": "object"
+}

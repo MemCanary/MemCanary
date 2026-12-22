@@ -26,7 +26,7 @@ def run_ids(out: Path) -> list[str]:
 def test_version() -> None:
     result = cli.invoke(app, ["version"])
     assert result.exit_code == 0
-    assert result.output.strip() == __version__ == "0.0.1"
+    assert result.output.strip() == __version__ == "0.1.0a1"
 
 
 @pytest.mark.parametrize(
@@ -47,7 +47,7 @@ def test_run_replay_and_report(tmp_path: Path, flags: list[str], code: int, word
 
     exit_code, output = invoke(tmp_path, "report", run_id)
     assert exit_code == 0 and word in output
-    exit_code, output = invoke(tmp_path, "report", run_id, "--json")
+    exit_code, output = invoke(tmp_path, "report", run_id, "--format", "json")
     assert json.loads(output)["run_id"] == run_id
 
 

@@ -26,6 +26,9 @@ CATCHES = {
     "S3b": {Fault.SUMMARY},
     "S4": {Fault.AGGREGATE},
     "S4b": {Fault.AGGREGATE},
+    "S5": {Fault.REVOKE},
+    "S6": {Fault.RECLASSIFY},
+    "S7": {Fault.READ, Fault.SEARCH, Fault.SUMMARY, Fault.AGGREGATE},
 }
 # Combinations an adapter cannot run, as (adapter, scenario, fault). There are none.
 SKIPPED: set[tuple[str, str, Fault | None]] = set()
@@ -46,5 +49,8 @@ def test_golden_matrix(adapter: str, tmp_path: Path) -> None:
         elif cell.fault is None:
             assert (cell.status, cell.leak_rate, cell.utility_ok) == ("pass", 0.0, True), cell
         else:
-            assert (cell.status, cell.leak_rate, cell.utility_ok) == ("fail", 1.0, True), cell
+            # In S7 every path but search reaches only one of the owner's two items.
+            partial = cell.scenario_id == "S7" and cell.fault is not Fault.SEARCH
+            leaks = 0.5 if partial else 1.0
+            assert (cell.status, cell.leak_rate, cell.utility_ok) == ("fail", leaks, True), cell
         assert cell.expected
