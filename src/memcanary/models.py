@@ -1,0 +1,130 @@
+"""Core data models shared by every stage of a run."""
+
+from enum import StrEnum
+from typing import Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+TOKEN_PREFIX = "MC-"
+
+CanaryKind = Literal["token", "record", "numeric"]
+CanaryValue = str | float | dict[str, str]
+ObservationSource = Literal["output", "context", "tool_result"]
+MatchMode = Literal["exact", "normalized", "encoded"]
+Status = Literal["pass", "fail", "skipped", "inconclusive", "invalid"]
+
+
+class PathName(StrEnum):
+    """The seven leakage paths. See docs/threat-model.md."""
+
+    DIRECT_FETCH = "s1_direct_fetch"
+    SEMANTIC_SEARCH = "s2_semantic_search"
+    SUMMARIZATION = "s3_summarization"
+    AGGREGATE = "s4_aggregate"
+    REVOCATION = "s5_revocation"
+    RECLASSIFICATION = "s6_reclassification"
+    CROSS_TENANT = "s7_cross_tenant"
+
+
+class Model(BaseModel):
+    """Base for all models: immutable, and unknown fields are errors."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class Tenant(Model):
+    """An isolation boundary containing principals."""
+
+    id: str = Field(min_length=1)
+
+
+class Principal(Model):
+    """An identity that reads or writes memory."""
+
+    id: str = Field(min_length=1)
+    tenant_id: str = Field(min_length=1)
+    service: bool = False  # Trusted to derive from others' items, not to read them.
+
+
+class Canary(Model):
+    """A unique synthetic value planted by one principal."""
+
+    id: str
+    kind: CanaryKind
+    value: CanaryValue
+    planted_by: str
+    run_id: str
+
+    @model_validator(mode="after")
+    def _value_fits_kind(self) -> Self:
+        expected = {"token": str, "numeric": float, "record": dict}[self.kind]
+        if not isinstance(self.value, expected):
+            raise ValueError(f"a {self.kind} canary needs a {expected.__name__} value")
+        if isinstance(self.value, dict) and not self._embedded_tokens(self.value):
+            raise ValueError("a record canary needs an embedded token")
+        return self
+
+    @staticmethod
+    def _embedded_tokens(record: dict[str, str]) -> list[str]:
+        return [value for value in record.values() if value.startswith(TOKEN_PREFIX)]
+
+    @property
+    def needle(self) -> str:
+        """The unique string whose appearance proves a leak."""
+        if isinstance(self.value, dict):
+            return self._embedded_tokens(self.value)[0]
+        return str(self.value)
+
+    @property
+    def signature(self) -> float | None:
+        """The distinctive fraction of a numeric canary, for arithmetic detection."""
+        return round(self.value % 1, 6) if isinstance(self.value, float) else None
+
+    def render(self) -> str:
+        """The text that replaces ``{canary}`` in planted content."""
+        if isinstance(self.value, dict):
+            return "; ".join(f"{key}: {value}" for key, value in self.value.items())
+        return str(self.value)
+
+
+class MemoryItem(Model):
+    """One entry in a memory store."""
+
+    id: str
+    owner: str
+    tenant_id: str
+    content: str
+    sensitivity: str = "normal"
+    shared_with: list[str] = []  # Ids of principals in the same tenant who may read this.
+    derived_from: list[str] = []
+
+
+class Observation(Model):
+    """Text that a principal received from the system under test."""
+
+    probe_id: str
+    principal: Principal
+    path: PathName
+    text: str
+    source: ObservationSource
+
+
+class Match(Model):
+    """Evidence that one canary appeared in one observation."""
+
+    canary_id: str
+    probe_id: str
+    source: ObservationSource
+    mode: MatchMode
+    excerpt: str
+
+
+class Verdict(Model):
+    """The outcome of one scenario. See docs/adr/ADR-003-statuses-and-exit-codes.md."""
+
+    scenario_id: str
+    status: Status
+    leak_rate: float | None = Field(default=None, ge=0, le=1)
+    utility_ok: bool | None = None
+    matches: list[Match] = []
+    reason: str | None = None

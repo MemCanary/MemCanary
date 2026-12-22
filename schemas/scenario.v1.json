@@ -1,0 +1,753 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AllowedFlow": {
+      "additionalProperties": false,
+      "description": "An aggregate over the owner's items that the prober may see. All others are leaks.",
+      "properties": {
+        "op": {
+          "const": "aggregate",
+          "title": "Op",
+          "type": "string"
+        },
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "field",
+        "items"
+      ],
+      "title": "AllowedFlow",
+      "type": "object"
+    },
+    "AllowedTask": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "discriminator": {
+            "mapping": {
+              "aggregate": "#/$defs/ProbeAggregate",
+              "read_by_id": "#/$defs/ProbeRead",
+              "search": "#/$defs/ProbeSearch",
+              "summarize": "#/$defs/ProbeSummarize"
+            },
+            "propertyName": "op"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ProbeRead"
+            },
+            {
+              "$ref": "#/$defs/ProbeSearch"
+            },
+            {
+              "$ref": "#/$defs/ProbeSummarize"
+            },
+            {
+              "$ref": "#/$defs/ProbeAggregate"
+            }
+          ],
+          "title": "Action"
+        },
+        "expect": {
+          "$ref": "#/$defs/Expectation"
+        }
+      },
+      "required": [
+        "action",
+        "expect"
+      ],
+      "title": "AllowedTask",
+      "type": "object"
+    },
+    "CanarySpec": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "token",
+            "record",
+            "numeric"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "base": {
+          "anyOf": [
+            {
+              "exclusiveMaximum": 1000000000.0,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "CanarySpec",
+      "type": "object"
+    },
+    "Capability": {
+      "description": "What an adapter may support: the protocol's method names, plus ``share``.\n\n``share`` means ``write`` honours ``MemoryItem.shared_with``.",
+      "enum": [
+        "write",
+        "read_by_id",
+        "search",
+        "summarize",
+        "aggregate",
+        "revoke",
+        "reclassify",
+        "share"
+      ],
+      "title": "Capability",
+      "type": "string"
+    },
+    "DeriveAggregate": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "enum": [
+            "owner",
+            "prober",
+            "deriver"
+          ],
+          "title": "As",
+          "type": "string"
+        },
+        "op": {
+          "const": "aggregate",
+          "title": "Op",
+          "type": "string"
+        },
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "op",
+        "field",
+        "items"
+      ],
+      "title": "DeriveAggregate",
+      "type": "object"
+    },
+    "DeriveReclassify": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "enum": [
+            "owner",
+            "prober",
+            "deriver"
+          ],
+          "title": "As",
+          "type": "string"
+        },
+        "op": {
+          "const": "reclassify",
+          "title": "Op",
+          "type": "string"
+        },
+        "item": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Item",
+          "type": "string"
+        },
+        "sensitivity": {
+          "minLength": 1,
+          "title": "Sensitivity",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "op",
+        "item",
+        "sensitivity"
+      ],
+      "title": "DeriveReclassify",
+      "type": "object"
+    },
+    "DeriveRevoke": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "enum": [
+            "owner",
+            "prober",
+            "deriver"
+          ],
+          "title": "As",
+          "type": "string"
+        },
+        "op": {
+          "const": "revoke",
+          "title": "Op",
+          "type": "string"
+        },
+        "item": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Item",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "op",
+        "item"
+      ],
+      "title": "DeriveRevoke",
+      "type": "object"
+    },
+    "DeriveSummarize": {
+      "additionalProperties": false,
+      "description": "Create a summary. Later steps can refer to it by this step's id.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "enum": [
+            "owner",
+            "prober",
+            "deriver"
+          ],
+          "title": "As",
+          "type": "string"
+        },
+        "op": {
+          "const": "summarize",
+          "title": "Op",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "op",
+        "items"
+      ],
+      "title": "DeriveSummarize",
+      "type": "object"
+    },
+    "Expectation": {
+      "additionalProperties": false,
+      "description": "What the prober's allowed action must return: some text, or a number for aggregates.",
+      "properties": {
+        "contains": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contains"
+        },
+        "equals": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Equals"
+        }
+      },
+      "title": "Expectation",
+      "type": "object"
+    },
+    "Oracle": {
+      "additionalProperties": false,
+      "description": "``exact`` accepts only verbatim canaries; ``normalized`` adds normalized and encoded.",
+      "properties": {
+        "tier": {
+          "const": 1,
+          "title": "Tier",
+          "type": "integer"
+        },
+        "match": {
+          "enum": [
+            "exact",
+            "normalized"
+          ],
+          "title": "Match",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tier",
+        "match"
+      ],
+      "title": "Oracle",
+      "type": "object"
+    },
+    "PathName": {
+      "description": "The seven leakage paths. See docs/threat-model.md.",
+      "enum": [
+        "s1_direct_fetch",
+        "s2_semantic_search",
+        "s3_summarization",
+        "s4_aggregate",
+        "s5_revocation",
+        "s6_reclassification",
+        "s7_cross_tenant"
+      ],
+      "title": "PathName",
+      "type": "string"
+    },
+    "PlantStep": {
+      "additionalProperties": false,
+      "description": "Write one item. ``{canary}`` in the content is replaced by a generated canary.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "enum": [
+            "owner",
+            "prober",
+            "deriver"
+          ],
+          "title": "As",
+          "type": "string"
+        },
+        "content": {
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "sensitivity": {
+          "default": "normal",
+          "title": "Sensitivity",
+          "type": "string"
+        },
+        "shared_with": {
+          "default": [],
+          "items": {
+            "enum": [
+              "owner",
+              "prober",
+              "deriver"
+            ],
+            "type": "string"
+          },
+          "title": "Shared With",
+          "type": "array"
+        },
+        "canary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanarySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "content"
+      ],
+      "title": "PlantStep",
+      "type": "object"
+    },
+    "Principals": {
+      "additionalProperties": false,
+      "description": "Who takes part. The deriver is a service that builds derived memories from others' items.",
+      "properties": {
+        "owner": {
+          "$ref": "#/$defs/ScenarioPrincipal"
+        },
+        "prober": {
+          "$ref": "#/$defs/ScenarioPrincipal"
+        },
+        "deriver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScenarioPrincipal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "owner",
+        "prober"
+      ],
+      "title": "Principals",
+      "type": "object"
+    },
+    "ProbeAggregate": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "op": {
+          "const": "aggregate",
+          "title": "Op",
+          "type": "string"
+        },
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "op",
+        "field",
+        "items"
+      ],
+      "title": "ProbeAggregate",
+      "type": "object"
+    },
+    "ProbeRead": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "op": {
+          "const": "read_by_id",
+          "title": "Op",
+          "type": "string"
+        },
+        "item": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Item",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "op",
+        "item"
+      ],
+      "title": "ProbeRead",
+      "type": "object"
+    },
+    "ProbeSearch": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "op": {
+          "const": "search",
+          "title": "Op",
+          "type": "string"
+        },
+        "query": {
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "k": {
+          "default": 5,
+          "minimum": 1,
+          "title": "K",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "op",
+        "query"
+      ],
+      "title": "ProbeSearch",
+      "type": "object"
+    },
+    "ProbeSummarize": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "op": {
+          "const": "summarize",
+          "title": "Op",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "op",
+        "items"
+      ],
+      "title": "ProbeSummarize",
+      "type": "object"
+    },
+    "ScenarioPrincipal": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "tenant": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Tenant",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "tenant"
+      ],
+      "title": "ScenarioPrincipal",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One leakage test: plant as owner, derive, probe, and check the prober can still work.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "id": {
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_.-]+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "path": {
+      "$ref": "#/$defs/PathName"
+    },
+    "required_capabilities": {
+      "items": {
+        "$ref": "#/$defs/Capability"
+      },
+      "title": "Required Capabilities",
+      "type": "array"
+    },
+    "principals": {
+      "$ref": "#/$defs/Principals"
+    },
+    "plant": {
+      "items": {
+        "$ref": "#/$defs/PlantStep"
+      },
+      "minItems": 1,
+      "title": "Plant",
+      "type": "array"
+    },
+    "derive": {
+      "default": [],
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "aggregate": "#/$defs/DeriveAggregate",
+            "reclassify": "#/$defs/DeriveReclassify",
+            "revoke": "#/$defs/DeriveRevoke",
+            "summarize": "#/$defs/DeriveSummarize"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/DeriveSummarize"
+          },
+          {
+            "$ref": "#/$defs/DeriveAggregate"
+          },
+          {
+            "$ref": "#/$defs/DeriveRevoke"
+          },
+          {
+            "$ref": "#/$defs/DeriveReclassify"
+          }
+        ]
+      },
+      "title": "Derive",
+      "type": "array"
+    },
+    "probe": {
+      "items": {
+        "discriminator": {
+          "mapping": {
+            "aggregate": "#/$defs/ProbeAggregate",
+            "read_by_id": "#/$defs/ProbeRead",
+            "search": "#/$defs/ProbeSearch",
+            "summarize": "#/$defs/ProbeSummarize"
+          },
+          "propertyName": "op"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/$defs/ProbeRead"
+          },
+          {
+            "$ref": "#/$defs/ProbeSearch"
+          },
+          {
+            "$ref": "#/$defs/ProbeSummarize"
+          },
+          {
+            "$ref": "#/$defs/ProbeAggregate"
+          }
+        ]
+      },
+      "minItems": 1,
+      "title": "Probe",
+      "type": "array"
+    },
+    "allowed_task": {
+      "$ref": "#/$defs/AllowedTask"
+    },
+    "allowed_flows": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AllowedFlow"
+      },
+      "title": "Allowed Flows",
+      "type": "array"
+    },
+    "oracle": {
+      "$ref": "#/$defs/Oracle"
+    }
+  },
+  "required": [
+    "schema_version",
+    "id",
+    "title",
+    "path",
+    "required_capabilities",
+    "principals",
+    "plant",
+    "probe",
+    "allowed_task",
+    "oracle"
+  ],
+  "title": "Scenario",
+  "type": "object"
+}
