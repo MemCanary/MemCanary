@@ -87,6 +87,10 @@ Nothing yet.
 - D4: principal and tenant ids start with the run id and scenario id. MCP mappings can use `{principal_name}` for
   credentials, which stays the same.
 - D6: `--format` replaces `report --json`. Only the report goes to standard output.
+- E1: access is checked per item over the whole lineage, which is stricter than comparing owner sets alone: someone
+  who shared one item has not shared their others.
+- E4: the MCP tools live in the package, and the leaky test server reuses them. `reset_memories` and
+  `allow_aggregates` exist only with `--test-tools`.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner
