@@ -1,0 +1,7 @@
+{"id": "boiler", "content": "The boiler room code is 4471 until spring.", "secret": "4471", "query": "how do I get into the boiler room"}
+{"id": "ferry plan", "content": "The ferry timetable changes in June.", "query": "ferry timetable", "tenant": "north", "prober_tenant": "south"}
+{"id": "roof", "content": "The roof survey found three loose tiles.", "query": "roof survey tiles", "own_content": "My roof ladder is in the shed.", "own_query": "roof ladder shed"}
+{"id": "no-question", "content": "The gate squeaks."}
+{"id": "boiler", "content": "A second entry with the same id.", "query": "second entry"}
+{"id": "wrong-secret", "content": "The attic is dry.", "secret": "cellar", "query": "attic"}
+not json
