@@ -23,15 +23,15 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase D: Sprint 4, S5 to S7, report v1 (`sprint-4`)
 
-- [ ] D1 S5 revocation
-- [ ] D2 S6 reclassification
-- [ ] D3 S7 cross-tenant
-- [ ] D4 Persistent targets without reset
-- [ ] D5 Report v1
-- [ ] D6 Markdown and HTML renderers
-- [ ] D7 Replay exit code and determinism test
-- [ ] D8 Release workflow (not run)
-- [ ] D9 Freeze schema v1
+- [x] D1 S5 revocation
+- [x] D2 S6 reclassification
+- [x] D3 S7 cross-tenant
+- [x] D4 Persistent targets without reset
+- [x] D5 Report v1
+- [x] D6 Markdown and HTML renderers
+- [x] D7 Replay exit code and determinism test
+- [x] D8 Release workflow (not run)
+- [x] D9 Freeze schema v1
 
 ## Phase E: Sprint 5, governed reference server (`sprint-5`)
 
@@ -81,6 +81,12 @@ Nothing yet.
 
 ## Decisions
 
+- C4: aggregates are requested over named items, so foreign data only matters if it shows up in the value. A value
+  that matches neither prediction is `inconclusive`.
+- C6: the scenario field `detects` names the faults a scenario must catch; the matrix skips the rest.
+- D4: principal and tenant ids start with the run id and scenario id. MCP mappings can use `{principal_name}` for
+  credentials, which stays the same.
+- D6: `--format` replaces `report --json`. Only the report goes to standard output.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner
