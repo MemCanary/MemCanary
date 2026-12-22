@@ -6,7 +6,7 @@ Exit codes (ADR-003): 0 every tested scenario passed, 1 a scenario failed or a r
 
 import json
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -14,7 +14,7 @@ import typer
 import yaml
 
 from memcanary import __version__, runner
-from memcanary.adapters import AdapterError
+from memcanary.adapters import AdapterError, create_adapter
 from memcanary.adapters.base import Fault, UnsupportedFault
 from memcanary.ledger import LedgerError, load, new_run_id
 from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
@@ -29,7 +29,7 @@ Adapter = Annotated[str, typer.Option(help="Name of the adapter to test.")]
 Faults = Annotated[
     str, typer.Option(help="Comma-separated paths to leak on purpose, such as read,search.")
 ]
-Leaky = Annotated[bool, typer.Option("--leaky", help="Shorthand for --faults read,search.")]
+Leaky = Annotated[bool, typer.Option("--leaky", help="Inject every fault the adapter supports.")]
 FailOnSkipped = Annotated[
     bool, typer.Option("--fail-on-skipped", help="Exit 1 if any scenario was not tested.")
 ]
@@ -69,14 +69,20 @@ def _names(text: str) -> list[str]:
     return list(dict.fromkeys(name for part in text.split(",") if (name := part.strip())))
 
 
-def _faults(names: str, leaky: bool = False) -> list[Fault]:
+def _faults(names: str) -> list[Fault]:
     chosen = set(_names(names)) - {"none"}
     if unknown := chosen - set(Fault):
         known = ", ".join(Fault)
         raise FaultError(f"unknown faults {sorted(unknown)}; available: {known}")
-    if leaky:
-        chosen |= {Fault.READ, Fault.SEARCH}
     return [fault for fault in Fault if fault in chosen]
+
+
+def _supported_faults(adapter: str, config: dict[str, Any]) -> list[Fault]:
+    with closing(create_adapter(adapter, config=config)) as strict:
+        supported = strict.supported_faults()
+    if not supported:
+        raise FaultError(f"--leaky: adapter {adapter!r} cannot inject faults")
+    return [fault for fault in Fault if fault in supported]
 
 
 def _config(path: Path | None) -> dict[str, Any]:
@@ -92,16 +98,26 @@ def _config(path: Path | None) -> dict[str, Any]:
 
 
 def _plan(
-    adapter: str, faults: list[Fault], config: Path | None, scenarios: Path, seed: int, run_id: str
+    adapter: str,
+    faults: str,
+    leaky: bool,
+    config: Path | None,
+    scenarios: Path,
+    seed: int,
+    run_id: str,
 ) -> RunPlan:
-    return RunPlan(
+    settings = _config(config)
+    chosen = _supported_faults(adapter, settings) if leaky else _faults(faults)
+    plan = RunPlan(
         adapter=adapter,
-        faults=faults,
-        config=_config(config),
+        faults=chosen,
+        config=settings,
         seed=seed,
         canary_run_id=run_id,
         scenarios=load_scenarios(scenarios),
     )
+    typer.echo(f"Adapter {adapter}, faults: {', '.join(chosen) or 'none'}")
+    return plan
 
 
 def _conclude(
@@ -140,7 +156,7 @@ def run(
     """Plant, derive, probe and report."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, _faults(faults, leaky), config, scenarios, seed, run_id)
+        plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id)
         verdicts = runner.execute(plan, run_id, out)
     _conclude(run_id, plan, verdicts, out, fail_on_skipped)
 
@@ -195,7 +211,7 @@ def plant(
     """Only plant canaries and derive from them. Continue with `probe`."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, _faults(faults, leaky), config, scenarios, seed, run_id)
+        plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id)
         canaries = runner.plant(plan, run_id, out)
     typer.echo(f"Run {run_id}: planted {len(canaries)} canaries")
     for canary in canaries:

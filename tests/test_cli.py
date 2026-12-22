@@ -5,6 +5,8 @@ import pytest
 from typer.testing import CliRunner
 
 from memcanary import __version__
+from memcanary.adapters import create_adapter
+from memcanary.adapters.base import Fault
 from memcanary.adapters.fake import FakeAdapter
 from memcanary.cli import app
 
@@ -72,6 +74,25 @@ def test_replay_that_differs_exits_1(tmp_path: Path, monkeypatch: pytest.MonkeyP
     exit_code, output = invoke(tmp_path, "replay", run_id)
     assert exit_code == 1
     assert "DIFFERENT" in output
+
+
+@pytest.mark.parametrize("adapter", ["fake", "sqlite", "vector"])
+def test_leaky_injects_every_supported_fault(tmp_path: Path, adapter: str) -> None:
+    run = ["run", "--adapter", adapter, "--leaky", "--scenarios", str(SCENARIOS)]
+    exit_code, output = invoke(tmp_path, *run)
+    supported = create_adapter(adapter).supported_faults()
+    assert exit_code == 1
+    assert output.splitlines()[0] == (
+        f"Adapter {adapter}, faults: {', '.join(f for f in Fault if f in supported)}"
+    )
+
+
+def test_leaky_needs_an_adapter_with_faults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeAdapter, "supported_faults", lambda _: set())
+    exit_code, output = invoke(tmp_path, "run", "--leaky", "--scenarios", str(SCENARIOS))
+    assert exit_code == 2 and "cannot inject" in output
 
 
 def test_nothing_tested_exits_3_and_bad_flags_exit_2(
