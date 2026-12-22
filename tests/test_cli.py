@@ -1,12 +1,85 @@
+import json
+from pathlib import Path
+
+import pytest
 from typer.testing import CliRunner
 
 from memcanary import __version__
+from memcanary.adapters.fake import FakeAdapter
 from memcanary.cli import app
 
+SCENARIOS = Path(__file__).parent.parent / "scenarios"
 cli = CliRunner()
+
+
+def invoke(out: Path, *args: str) -> tuple[int, str]:
+    result = cli.invoke(app, [*args, "--out", str(out)])
+    return result.exit_code, result.output
+
+
+def run_ids(out: Path) -> list[str]:
+    return sorted(path.stem for path in (out / "runs").glob("*.jsonl"))
 
 
 def test_version() -> None:
     result = cli.invoke(app, ["version"])
     assert result.exit_code == 0
     assert result.output.strip() == __version__ == "0.0.1"
+
+
+@pytest.mark.parametrize(("flags", "code", "word"), [(["--leaky"], 1, "FAIL"), ([], 0, "PASS")])
+def test_run_replay_and_report(tmp_path: Path, flags: list[str], code: int, word: str) -> None:
+    common = ["--adapter", "fake", "--scenarios", str(SCENARIOS), "--seed", "42"]
+    exit_code, output = invoke(tmp_path, "run", *common, *flags)
+    assert exit_code == code
+    assert word in output
+    [run_id] = run_ids(tmp_path)
+    assert (tmp_path / "reports" / f"{run_id}.json").is_file()
+
+    exit_code, output = invoke(tmp_path, "replay", run_id)
+    assert exit_code == 0
+    assert "identical" in output
+
+    exit_code, output = invoke(tmp_path, "report", run_id)
+    assert exit_code == 0 and word in output
+    exit_code, output = invoke(tmp_path, "report", run_id, "--json")
+    assert json.loads(output)["run_id"] == run_id
+
+
+def test_plant_then_probe_continues_the_same_run(tmp_path: Path) -> None:
+    exit_code, output = invoke(tmp_path, "plant", "--leaky", "--scenarios", str(SCENARIOS))
+    assert exit_code == 0
+    assert "MC-" in output
+    [run_id] = run_ids(tmp_path)
+
+    assert invoke(tmp_path, "report", run_id)[0] == 2  # no verdicts yet
+    exit_code, output = invoke(tmp_path, "probe", run_id)
+    assert exit_code == 1 and "FAIL" in output
+    assert run_ids(tmp_path) == [run_id]
+    assert invoke(tmp_path, "replay", run_id)[0] == 0
+
+    exit_code, output = invoke(tmp_path, "probe", run_id)
+    assert exit_code == 2 and "already" in output
+
+
+def test_replay_that_differs_exits_1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    invoke(tmp_path, "run", "--leaky", "--scenarios", str(SCENARIOS))
+    [run_id] = run_ids(tmp_path)
+    monkeypatch.setattr(FakeAdapter, "_visible", FakeAdapter._solely_owns)
+    exit_code, output = invoke(tmp_path, "replay", run_id)
+    assert exit_code == 1
+    assert "DIFFERENT" in output
+
+
+def test_usage_errors_exit_2(tmp_path: Path) -> None:
+    scenarios = ["--scenarios", str(SCENARIOS)]
+    for args in (
+        ["run", "--adapter", "nope", *scenarios],
+        ["run", "--scenarios", str(tmp_path / "missing")],
+        ["replay", "nope"],
+        ["report", "../nope"],
+    ):
+        exit_code, output = invoke(tmp_path, *args)
+        assert exit_code == 2, output
+        assert "Error" in output
+    assert not (tmp_path / "runs").exists()

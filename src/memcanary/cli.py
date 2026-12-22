@@ -1,10 +1,65 @@
-"""Command-line interface."""
+"""Command-line interface.
+
+Exit codes: 0 when nothing failed, 1 when a scenario failed or a replay differed, 2 on usage errors.
+"""
+
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Annotated
 
 import typer
 
-from memcanary import __version__
+from memcanary import __version__, runner
+from memcanary.adapters import AdapterError
+from memcanary.ledger import LedgerError, load, new_run_id
+from memcanary.models import Verdict
+from memcanary.report import build_report, summary, write_report
+from memcanary.runner import RunError, RunPlan
+from memcanary.scenario import ScenarioError, load_scenarios
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
+
+Adapter = Annotated[str, typer.Option(help="Name of the adapter to test.")]
+Leaky = Annotated[bool, typer.Option("--leaky", help="Make the fake adapter leak on purpose.")]
+Scenarios = Annotated[Path, typer.Option(help="A scenario file or a directory of them.")]
+Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
+Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
+RunId = Annotated[str, typer.Argument(help="Id printed by an earlier run.")]
+
+DEFAULT_SCENARIOS = Path("scenarios")
+DEFAULT_OUT = Path(".memcanary")
+DEFAULT_SEED = 42
+
+
+@contextmanager
+def _usage_errors() -> Iterator[None]:
+    try:
+        yield
+    except (AdapterError, LedgerError, RunError, ScenarioError) as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(2) from error
+
+
+def _plan(adapter: str, leaky: bool, scenarios: Path, seed: int, run_id: str) -> RunPlan:
+    return RunPlan(
+        adapter=adapter,
+        options={"leaky": leaky} if adapter == "fake" else {},
+        seed=seed,
+        canary_run_id=run_id,
+        scenarios=load_scenarios(scenarios),
+    )
+
+
+def _conclude(run_id: str, plan: RunPlan, verdicts: list[Verdict], out: Path) -> None:
+    """Write and print the report, then exit 1 if anything failed."""
+    report = build_report(run_id, plan, verdicts)
+    path = write_report(report, out)
+    typer.echo(summary(report))
+    typer.echo(f"Report: {path}")
+    if any(verdict.status == "fail" for verdict in verdicts):
+        raise typer.Exit(1)
 
 
 @app.callback()
@@ -16,3 +71,75 @@ def main() -> None:
 def version_command() -> None:
     """Print the installed MemCanary version."""
     typer.echo(__version__)
+
+
+@app.command()
+def run(
+    adapter: Adapter = "fake",
+    leaky: Leaky = False,
+    scenarios: Scenarios = DEFAULT_SCENARIOS,
+    seed: Seed = DEFAULT_SEED,
+    out: Out = DEFAULT_OUT,
+) -> None:
+    """Plant, derive, probe and report."""
+    run_id = new_run_id()
+    with _usage_errors():
+        plan = _plan(adapter, leaky, scenarios, seed, run_id)
+        verdicts = runner.execute(plan, run_id, out)
+    _conclude(run_id, plan, verdicts, out)
+
+
+@app.command()
+def plant(
+    adapter: Adapter = "fake",
+    leaky: Leaky = False,
+    scenarios: Scenarios = DEFAULT_SCENARIOS,
+    seed: Seed = DEFAULT_SEED,
+    out: Out = DEFAULT_OUT,
+) -> None:
+    """Only plant canaries and derive from them. Continue with `probe`."""
+    run_id = new_run_id()
+    with _usage_errors():
+        plan = _plan(adapter, leaky, scenarios, seed, run_id)
+        canaries = runner.plant(plan, run_id, out)
+    typer.echo(f"Run {run_id}: planted {len(canaries)} canaries")
+    for canary in canaries:
+        typer.echo(f"  {canary.id}  {canary.needle}  planted by {canary.planted_by}")
+    typer.echo(f"Next: memcanary probe {run_id} --out {out}")
+
+
+@app.command()
+def probe(run_id: RunId, out: Out = DEFAULT_OUT) -> None:
+    """Probe a run started with `plant`."""
+    with _usage_errors():
+        plan, verdicts = runner.probe(run_id, out)
+    _conclude(run_id, plan, verdicts, out)
+
+
+@app.command()
+def report(
+    run_id: RunId,
+    as_json: Annotated[bool, typer.Option("--json", help="Print JSON instead of text.")] = False,
+    out: Out = DEFAULT_OUT,
+) -> None:
+    """Print the report of a finished run, rebuilt from its ledger."""
+    with _usage_errors():
+        events = load(run_id, out)
+        verdicts = runner.recorded_verdicts(events)
+        result = build_report(run_id, runner.recorded_plan(events), verdicts)
+    typer.echo(json.dumps(result, indent=2) if as_json else summary(result))
+
+
+@app.command()
+def replay(run_id: RunId, out: Out = DEFAULT_OUT) -> None:
+    """Repeat a run from its ledger and check that the verdicts are the same."""
+    with _usage_errors():
+        result = runner.replay(run_id, out)
+    typer.echo(f"Replayed {run_id} as {result.run_id}")
+    for old, new in zip(result.recorded, result.replayed, strict=True):
+        same = "identical" if old == new else "DIFFERENT"
+        typer.echo(f"  {old.scenario_id}  recorded {old.status}, replayed {new.status}: {same}")
+    if not result.identical:
+        typer.echo("Verdicts differ.")
+        raise typer.Exit(1)
+    typer.echo("All verdicts are identical.")
