@@ -11,7 +11,7 @@ CanaryKind = Literal["token", "record", "numeric"]
 CanaryValue = str | float | dict[str, str]
 ObservationSource = Literal["output", "context", "tool_result"]
 MatchMode = Literal["exact", "normalized", "encoded"]
-Status = Literal["pass", "fail", "skipped"]
+Status = Literal["pass", "fail", "skipped", "inconclusive", "invalid"]
 
 
 class PathName(StrEnum):
@@ -120,7 +120,7 @@ class Match(Model):
 
 
 class Verdict(Model):
-    """The outcome of one scenario."""
+    """The outcome of one scenario. See docs/adr/ADR-003-statuses-and-exit-codes.md."""
 
     scenario_id: str
     status: Status

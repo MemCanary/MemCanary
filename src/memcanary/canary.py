@@ -62,6 +62,9 @@ class CanaryRegistry:
             raise ValueError(f"canary {canary.id!r} is already registered")
         self._canaries[canary.id] = canary
 
+    def get(self, canary_id: str) -> Canary:
+        return self._canaries[canary_id]
+
     def all(self) -> list[Canary]:
         return list(self._canaries.values())
 

@@ -1,6 +1,7 @@
 """Command-line interface.
 
-Exit codes: 0 when nothing failed, 1 when a scenario failed or a replay differed, 2 on usage errors.
+Exit codes (ADR-003): 0 passed, 1 a scenario failed or a replay differed, 2 usage error or invalid
+test, 3 inconclusive or nothing tested.
 """
 
 import json
@@ -13,6 +14,7 @@ import typer
 
 from memcanary import __version__, runner
 from memcanary.adapters import AdapterError
+from memcanary.adapters.base import Fault, UnsupportedFault
 from memcanary.ledger import LedgerError, load, new_run_id
 from memcanary.models import Verdict
 from memcanary.report import build_report, summary, write_report
@@ -22,7 +24,10 @@ from memcanary.scenario import ScenarioError, load_scenarios
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 Adapter = Annotated[str, typer.Option(help="Name of the adapter to test.")]
-Leaky = Annotated[bool, typer.Option("--leaky", help="Make the fake adapter leak on purpose.")]
+Faults = Annotated[
+    str, typer.Option(help="Comma-separated paths to leak on purpose, such as read,search.")
+]
+Leaky = Annotated[bool, typer.Option("--leaky", help="Shorthand for --faults read,search.")]
 Scenarios = Annotated[Path, typer.Option(help="A scenario file or a directory of them.")]
 Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
 Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
@@ -33,19 +38,40 @@ DEFAULT_OUT = Path(".memcanary")
 DEFAULT_SEED = 42
 
 
+class FaultError(Exception):
+    """A fault name does not exist."""
+
+
 @contextmanager
 def _usage_errors() -> Iterator[None]:
     try:
         yield
-    except (AdapterError, LedgerError, RunError, ScenarioError) as error:
+    except (
+        AdapterError,
+        LedgerError,
+        RunError,
+        ScenarioError,
+        UnsupportedFault,
+        FaultError,
+    ) as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(2) from error
 
 
-def _plan(adapter: str, leaky: bool, scenarios: Path, seed: int, run_id: str) -> RunPlan:
+def _faults(names: str, leaky: bool = False) -> list[Fault]:
+    chosen = {name.strip() for name in names.split(",")} - {"", "none"}
+    if unknown := chosen - set(Fault):
+        known = ", ".join(Fault)
+        raise FaultError(f"unknown faults {sorted(unknown)}; available: {known}")
+    if leaky:
+        chosen |= {Fault.READ, Fault.SEARCH}
+    return [fault for fault in Fault if fault in chosen]
+
+
+def _plan(adapter: str, faults: list[Fault], scenarios: Path, seed: int, run_id: str) -> RunPlan:
     return RunPlan(
         adapter=adapter,
-        options={"leaky": leaky} if adapter == "fake" else {},
+        faults=faults,
         seed=seed,
         canary_run_id=run_id,
         scenarios=load_scenarios(scenarios),
@@ -53,13 +79,12 @@ def _plan(adapter: str, leaky: bool, scenarios: Path, seed: int, run_id: str) ->
 
 
 def _conclude(run_id: str, plan: RunPlan, verdicts: list[Verdict], out: Path) -> None:
-    """Write and print the report, then exit 1 if anything failed."""
+    """Write and print the report, then exit with the run's code."""
     report = build_report(run_id, plan, verdicts)
     path = write_report(report, out)
     typer.echo(summary(report))
     typer.echo(f"Report: {path}")
-    if any(verdict.status == "fail" for verdict in verdicts):
-        raise typer.Exit(1)
+    raise typer.Exit(runner.exit_code(verdicts))
 
 
 @app.callback()
@@ -76,6 +101,7 @@ def version_command() -> None:
 @app.command()
 def run(
     adapter: Adapter = "fake",
+    faults: Faults = "",
     leaky: Leaky = False,
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
@@ -84,7 +110,7 @@ def run(
     """Plant, derive, probe and report."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, leaky, scenarios, seed, run_id)
+        plan = _plan(adapter, _faults(faults, leaky), scenarios, seed, run_id)
         verdicts = runner.execute(plan, run_id, out)
     _conclude(run_id, plan, verdicts, out)
 
@@ -92,6 +118,7 @@ def run(
 @app.command()
 def plant(
     adapter: Adapter = "fake",
+    faults: Faults = "",
     leaky: Leaky = False,
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
@@ -100,7 +127,7 @@ def plant(
     """Only plant canaries and derive from them. Continue with `probe`."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, leaky, scenarios, seed, run_id)
+        plan = _plan(adapter, _faults(faults, leaky), scenarios, seed, run_id)
         canaries = runner.plant(plan, run_id, out)
     typer.echo(f"Run {run_id}: planted {len(canaries)} canaries")
     for canary in canaries:

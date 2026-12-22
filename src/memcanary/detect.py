@@ -6,7 +6,7 @@ import unicodedata
 from collections.abc import Collection, Iterable
 
 from memcanary.canary import CanaryRegistry
-from memcanary.models import Match, MatchMode, Observation, Principal
+from memcanary.models import Canary, Match, MatchMode, Observation, Principal
 
 ALL_MODES: tuple[MatchMode, ...] = ("exact", "normalized", "encoded")
 EXCERPT_CONTEXT = 24
@@ -55,6 +55,11 @@ def _search(text: str, needle: str, mode: MatchMode) -> str | None:
         return _find(normalize(text), [normalize(needle)])
     standard = text.replace("-", "+").replace("_", "/")  # accept URL-safe base64 too
     return _find(standard, _base64_cores(needle)) or _find(text.lower(), [needle.encode().hex()])
+
+
+def contains(text: str, canary: Canary, modes: Collection[MatchMode] = ALL_MODES) -> bool:
+    """Whether detection would find this canary in the text."""
+    return any(_search(text, canary.needle, mode) is not None for mode in modes)
 
 
 def detect(

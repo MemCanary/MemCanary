@@ -16,7 +16,7 @@ def build_report(run_id: str, plan: RunPlan, verdicts: list[Verdict]) -> dict[st
         "schema": SCHEMA,
         "run_id": run_id,
         "adapter": plan.adapter,
-        "options": plan.options,
+        "faults": [fault.value for fault in plan.faults],
         "seed": plan.seed,
         "replay_of": plan.replay_of,
         "scenarios": [
@@ -39,9 +39,11 @@ def write_report(report: dict[str, Any], out: Path) -> Path:
 
 
 def summary(report: dict[str, Any]) -> str:
-    options = "".join(f" {key}={value}" for key, value in report["options"].items())
-    lines = [f"Run {report['run_id']}  adapter={report['adapter']}{options} seed={report['seed']}"]
-    counts = {"fail": 0, "pass": 0, "skipped": 0}
+    faults = ",".join(report["faults"]) or "none"
+    lines = [
+        f"Run {report['run_id']}  adapter={report['adapter']} faults={faults} seed={report['seed']}"
+    ]
+    counts = {"fail": 0, "pass": 0, "skipped": 0, "inconclusive": 0, "invalid": 0}
     for scenario in report["scenarios"]:
         verdict = scenario["verdict"]
         counts[verdict["status"]] += 1
@@ -56,9 +58,10 @@ def summary(report: dict[str, Any]) -> str:
             )
         if len(matches) > MAX_EVIDENCE:
             lines.append(f"      {len(matches) - MAX_EVIDENCE} more in the JSON report")
-    lines.append(f"{counts['fail']} failed, {counts['pass']} passed, {counts['skipped']} skipped")
-    if counts["skipped"]:
-        lines.append("Skipped scenarios were not tested and are not passes.")
+    labels = {"fail": "failed", "pass": "passed"}
+    lines.append(", ".join(f"{n} {labels.get(status, status)}" for status, n in counts.items()))
+    if counts["skipped"] or counts["inconclusive"] or counts["invalid"]:
+        lines.append("Only passed scenarios were tested and found clean.")
     return "\n".join(lines)
 
 

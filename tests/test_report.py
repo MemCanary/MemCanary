@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+from memcanary.adapters.base import Fault
 from memcanary.models import Verdict
 from memcanary.report import build_report, summary, write_report
 from memcanary.runner import RunPlan, execute
@@ -12,7 +13,7 @@ SCENARIOS = load_scenarios(Path(__file__).parent.parent / "scenarios")
 def plan(leaky: bool) -> RunPlan:
     return RunPlan(
         adapter="fake",
-        options={"leaky": leaky},
+        faults=[Fault.READ, Fault.SEARCH] if leaky else [],
         seed=42,
         canary_run_id="r1",
         scenarios=SCENARIOS,
@@ -38,14 +39,14 @@ def test_summary_shows_evidence_and_counts(tmp_path: Path) -> None:
     text = summary(build_report("r1", plan(True), verdicts))
     assert "FAIL" in text and "100%" in text and "utility ok" in text
     assert "MC-" in text
-    assert "1 failed, 0 passed, 0 skipped" in text
+    assert "1 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid" in text
 
 
 def test_summary_says_skipped_is_not_a_pass() -> None:
     verdict = Verdict(scenario_id="S1", status="skipped", reason="no search()")
     text = summary(build_report("r1", plan(False), [verdict]))
     assert "SKIPPED" in text and "no search()" in text
-    assert "not tested" in text
+    assert "Only passed scenarios" in text
 
 
 def test_summary_limits_evidence_per_scenario(tmp_path: Path) -> None:

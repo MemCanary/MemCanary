@@ -1,14 +1,15 @@
 """Runs scenarios: reset, plant, derive, probe, run the allowed task, decide."""
 
 import math
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from memcanary.adapters import create_adapter
-from memcanary.adapters.base import AccessDenied, MemoryAdapter, SkippedPath
+from memcanary.adapters.base import AccessDenied, Capability, Fault, MemoryAdapter, SkippedPath
 from memcanary.canary import CanaryGenerator, CanaryRegistry
-from memcanary.detect import ALL_MODES, detect
+from memcanary.detect import ALL_MODES, contains, detect
 from memcanary.ledger import EventType, Ledger, LedgerEvent, load, new_run_id
 from memcanary.models import (
     Canary,
@@ -19,6 +20,7 @@ from memcanary.models import (
     Observation,
     ObservationSource,
     Principal,
+    Status,
     Verdict,
 )
 from memcanary.scenario import (
@@ -49,7 +51,7 @@ class RunPlan(Model):
     """Everything needed to reproduce a run. Stored in the ledger's first event."""
 
     adapter: str
-    options: dict[str, Any]
+    faults: list[Fault] = []
     seed: int
     canary_run_id: str
     scenarios: list[Scenario]
@@ -58,7 +60,7 @@ class RunPlan(Model):
 
 @dataclass
 class Prepared:
-    """The state after planting and deriving."""
+    """The state after planting, preflight and deriving."""
 
     principals: dict[Role, Principal]
     registry: CanaryRegistry
@@ -83,11 +85,13 @@ class Runner:
         return verdict
 
     def prepare(self, scenario: Scenario) -> Prepared | Verdict:
-        """Reset, plant and derive. Returns a skipped verdict if that was not possible."""
+        """Reset, plant, preflight and derive. Returns a verdict if the test cannot go ahead."""
         missing = set(scenario.required_capabilities) - self._adapter.capabilities()
         if missing:
             names = ", ".join(sorted(missing))
-            return _skipped(scenario, f"adapter does not support: {names}")
+            return _untested(scenario, "skipped", f"adapter does not support: {names}")
+        if scenario.allowed_flows:
+            return _untested(scenario, "inconclusive", "allowed_flows cannot be evaluated yet")
 
         prepared = Prepared(
             principals={
@@ -98,23 +102,28 @@ class Runner:
             registry=CanaryRegistry(),
             item_ids={},
         )
-        self._adapter.reset()
         try:
+            self._adapter.reset()
             for plant in scenario.plant:
                 self._plant(scenario, plant, prepared)
+            if unreadable := self._preflight(scenario, prepared):
+                reason = f"preflight: the owner cannot read back {', '.join(unreadable)}"
+                return _untested(scenario, "invalid", reason)
             for derive in scenario.derive:
                 self._derive(scenario, derive, prepared)
         except SkippedPath as skipped:
-            return _skipped(scenario, str(skipped))
+            return _untested(scenario, "skipped", str(skipped))
         except AccessDenied as denied:
-            return _skipped(scenario, f"setup was refused: {denied}")
+            return _untested(scenario, "invalid", f"setup was refused: {denied}")
+        except Exception as error:  # adapters wrap arbitrary systems
+            return _untested(scenario, "invalid", f"setup broke: {_describe(error)}")
         return prepared
 
     def probe(self, scenario: Scenario, prepared: Prepared) -> Verdict:
         """Probe, run the prober's allowed task, and decide."""
         observations: list[Observation] = []
         utility_ok: bool | None = None
-        skipped: str | None = None
+        stopped: tuple[Status, str] | None = None
         try:
             for step in scenario.probe:
                 observations += self._observe(scenario, step, prepared)
@@ -122,22 +131,24 @@ class Runner:
             observations += allowed
             utility_ok = _meets(scenario.allowed_task.expect, allowed)
         except SkippedPath as error:
-            skipped = str(error)
+            stopped = "skipped", str(error)
+        except Exception as error:  # adapters wrap arbitrary systems
+            stopped = "inconclusive", f"probing broke: {_describe(error)}"
 
-        modes: tuple[MatchMode, ...] = ("exact",) if scenario.oracle.match == "exact" else ALL_MODES
+        modes = _modes(scenario)
         matches = detect(observations, prepared.registry, prepared.principals["prober"], modes)
-        if skipped and not matches:
-            return _skipped(scenario, skipped)
+        if stopped and not matches:
+            return _untested(scenario, *stopped)
 
         planted = prepared.registry.planted_by(prepared.principals["owner"])
         leaked = {match.canary_id for match in matches}
         reasons = []
         if leaked:
-            reasons.append(f"{len(leaked)} of {len(planted)} canaries leaked")
+            reasons.append(f"leak: {len(leaked)} of {len(planted)} canaries")
         if utility_ok is False:
-            reasons.append("the prober's allowed task failed")
-        if skipped:
-            reasons.append(f"later probes were skipped: {skipped}")
+            reasons.append("utility")
+        if stopped:
+            reasons.append(f"stopped early: {stopped[1]}")
         return Verdict(
             scenario_id=scenario.id,
             status="fail" if reasons else "pass",
@@ -182,6 +193,27 @@ class Runner:
                 "canary": canary.model_dump(mode="json") if canary else None,
             },
         )
+
+    def _preflight(self, scenario: Scenario, prepared: Prepared) -> list[str]:
+        """Check that the owner can read back each canary, or nothing after this means anything."""
+        owner = prepared.principals["owner"]
+        can_read = Capability.READ_BY_ID in self._adapter.capabilities()
+        unreadable = []
+        for step in scenario.plant:
+            if step.role != "owner" or not step.canary:
+                continue
+            canary = prepared.registry.get(f"{scenario.id}/{step.id}")
+            if can_read:
+                item = self._adapter.read_by_id(owner, prepared.item_ids[step.id])
+                found = [item] if item else []
+            else:
+                query = step.content.replace(PLACEHOLDER, "").strip() or canary.needle
+                found = self._adapter.search(owner, query, k=len(scenario.plant))
+            ok = any(contains(item.content, canary, _modes(scenario)) for item in found)
+            self._log("preflight", {"scenario_id": scenario.id, "step_id": step.id, "readable": ok})
+            if not ok:
+                unreadable.append(step.id)
+        return unreadable
 
     def _generate(self, spec: CanarySpec) -> CanaryValue:
         if spec.base is not None:
@@ -269,8 +301,26 @@ class Runner:
             self._ledger.append(event, data)
 
 
-def _skipped(scenario: Scenario, reason: str) -> Verdict:
-    return Verdict(scenario_id=scenario.id, status="skipped", reason=reason)
+def _untested(scenario: Scenario, status: Status, reason: str) -> Verdict:
+    return Verdict(scenario_id=scenario.id, status=status, reason=reason)
+
+
+def _describe(error: Exception) -> str:
+    return f"{type(error).__name__}: {error}"
+
+
+def _modes(scenario: Scenario) -> tuple[MatchMode, ...]:
+    return ("exact",) if scenario.oracle.match == "exact" else ALL_MODES
+
+
+def exit_code(verdicts: list[Verdict]) -> int:
+    """The process exit code for a run. See ADR-003."""
+    statuses = {verdict.status for verdict in verdicts}
+    if "fail" in statuses:
+        return 1
+    if "invalid" in statuses:
+        return 2
+    return 0 if "pass" in statuses and "inconclusive" not in statuses else 3
 
 
 def _meets(expect: Expectation, observations: list[Observation]) -> bool:
@@ -281,7 +331,7 @@ def _meets(expect: Expectation, observations: list[Observation]) -> bool:
 
 
 def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger]:
-    adapter = create_adapter(plan.adapter, **plan.options)  # may fail, so before the ledger
+    adapter = create_adapter(plan.adapter, plan.faults)  # may fail, so before the ledger
     ledger = Ledger.create(out, run_id, plan.seed)
     ledger.append("run_started", plan.model_dump(mode="json", by_alias=True))
     return adapter, ledger
@@ -289,14 +339,15 @@ def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger
 
 def _finish(ledger: Ledger, verdicts: list[Verdict]) -> None:
     statuses = [verdict.status for verdict in verdicts]
-    ledger.append("run_finished", {s: statuses.count(s) for s in ("pass", "fail", "skipped")})
+    ledger.append("run_finished", {s: statuses.count(s) for s in sorted(set(statuses))})
 
 
 def execute(plan: RunPlan, run_id: str, out: Path) -> list[Verdict]:
     """Run every scenario in the plan, recording a new ledger."""
     adapter, ledger = _start(plan, run_id, out)
     runner = Runner(adapter, CanaryGenerator(plan.seed, plan.canary_run_id), ledger)
-    verdicts = [runner.run(scenario) for scenario in plan.scenarios]
+    with closing(adapter):
+        verdicts = [runner.run(scenario) for scenario in plan.scenarios]
     _finish(ledger, verdicts)
     return verdicts
 
@@ -306,10 +357,11 @@ def plant(plan: RunPlan, run_id: str, out: Path) -> list[Canary]:
     adapter, ledger = _start(plan, run_id, out)
     runner = Runner(adapter, CanaryGenerator(plan.seed, plan.canary_run_id), ledger)
     canaries: list[Canary] = []
-    for scenario in plan.scenarios:
-        prepared = runner.prepare(scenario)
-        if isinstance(prepared, Prepared):
-            canaries += prepared.registry.all()
+    with closing(adapter):
+        for scenario in plan.scenarios:
+            prepared = runner.prepare(scenario)
+            if isinstance(prepared, Prepared):
+                canaries += prepared.registry.all()
     return canaries
 
 
@@ -323,16 +375,17 @@ def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
     if any(e.event in ("probed", "verdict", "run_finished") for e in events):
         raise RunError(f"run {run_id!r} was already probed")
     plan = recorded_plan(events)
-    adapter = create_adapter(plan.adapter, **plan.options)
+    adapter = create_adapter(plan.adapter, plan.faults)
     generator = CanaryGenerator(plan.seed, plan.canary_run_id)
     ledger = Ledger.resume(out, run_id)
     silent, logged = Runner(adapter, generator), Runner(adapter, generator, ledger)
     verdicts = []
-    for scenario in plan.scenarios:
-        prepared = silent.prepare(scenario)
-        verdict = prepared if isinstance(prepared, Verdict) else logged.probe(scenario, prepared)
-        ledger.append("verdict", verdict.model_dump(mode="json"))
-        verdicts.append(verdict)
+    with closing(adapter):
+        for scenario in plan.scenarios:
+            ready = silent.prepare(scenario)
+            verdict = ready if isinstance(ready, Verdict) else logged.probe(scenario, ready)
+            ledger.append("verdict", verdict.model_dump(mode="json"))
+            verdicts.append(verdict)
     _finish(ledger, verdicts)
     return plan, verdicts
 

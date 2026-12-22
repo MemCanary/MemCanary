@@ -108,7 +108,7 @@
       "type": "object"
     },
     "Capability": {
-      "description": "Operations an adapter may support. Values are the protocol's method names.",
+      "description": "What an adapter may support: the protocol's method names, plus ``share``.\n\n``share`` means ``write`` honours ``MemoryItem.shared_with``.",
       "enum": [
         "write",
         "read_by_id",
@@ -116,7 +116,8 @@
         "summarize",
         "aggregate",
         "revoke",
-        "reclassify"
+        "reclassify",
+        "share"
       ],
       "title": "Capability",
       "type": "string"

@@ -1,8 +1,8 @@
 """Adapters connecting MemCanary to memory systems, and the registry that names them."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
-from memcanary.adapters.base import MemoryAdapter
+from memcanary.adapters.base import Fault, MemoryAdapter
 from memcanary.adapters.fake import FakeAdapter
 
 
@@ -13,8 +13,8 @@ class AdapterError(Exception):
 ADAPTERS: dict[str, Callable[..., MemoryAdapter]] = {"fake": FakeAdapter}
 
 
-def create_adapter(name: str, **options: object) -> MemoryAdapter:
-    """Create the adapter registered as ``name``."""
+def create_adapter(name: str, faults: Collection[Fault] = ()) -> MemoryAdapter:
+    """Create the adapter registered as ``name``, leaking on the given paths."""
     if name not in ADAPTERS:
         raise AdapterError(f"unknown adapter {name!r}; available: {', '.join(sorted(ADAPTERS))}")
-    return ADAPTERS[name](**options)
+    return ADAPTERS[name](faults=faults)

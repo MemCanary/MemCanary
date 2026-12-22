@@ -11,7 +11,14 @@ from pydantic import ValidationError
 from memcanary.models import Model
 
 EventType = Literal[
-    "run_started", "planted", "derived", "probed", "observed", "verdict", "run_finished"
+    "run_started",
+    "planted",
+    "preflight",
+    "derived",
+    "probed",
+    "observed",
+    "verdict",
+    "run_finished",
 ]
 
 

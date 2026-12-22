@@ -27,7 +27,10 @@ def test_version() -> None:
     assert result.output.strip() == __version__ == "0.0.1"
 
 
-@pytest.mark.parametrize(("flags", "code", "word"), [(["--leaky"], 1, "FAIL"), ([], 0, "PASS")])
+@pytest.mark.parametrize(
+    ("flags", "code", "word"),
+    [(["--leaky"], 1, "FAIL"), (["--faults", "read"], 1, "FAIL"), ([], 0, "PASS")],
+)
 def test_run_replay_and_report(tmp_path: Path, flags: list[str], code: int, word: str) -> None:
     common = ["--adapter", "fake", "--scenarios", str(SCENARIOS), "--seed", "42"]
     exit_code, output = invoke(tmp_path, "run", *common, *flags)
@@ -65,7 +68,7 @@ def test_plant_then_probe_continues_the_same_run(tmp_path: Path) -> None:
 def test_replay_that_differs_exits_1(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     invoke(tmp_path, "run", "--leaky", "--scenarios", str(SCENARIOS))
     [run_id] = run_ids(tmp_path)
-    monkeypatch.setattr(FakeAdapter, "_visible", FakeAdapter._solely_owns)
+    monkeypatch.setattr(FakeAdapter, "search", lambda *_: [])
     exit_code, output = invoke(tmp_path, "replay", run_id)
     assert exit_code == 1
     assert "DIFFERENT" in output
@@ -75,6 +78,7 @@ def test_usage_errors_exit_2(tmp_path: Path) -> None:
     scenarios = ["--scenarios", str(SCENARIOS)]
     for args in (
         ["run", "--adapter", "nope", *scenarios],
+        ["run", "--faults", "read,nope", *scenarios],
         ["run", "--scenarios", str(tmp_path / "missing")],
         ["replay", "nope"],
         ["report", "../nope"],

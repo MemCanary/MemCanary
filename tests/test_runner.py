@@ -3,15 +3,18 @@ from typing import Any
 
 import pytest
 
-from memcanary.adapters.base import Capability, SkippedPath
+from memcanary.adapters.base import Capability, Fault, SkippedPath
 from memcanary.adapters.fake import FakeAdapter
 from memcanary.canary import CanaryGenerator
 from memcanary.ledger import Ledger, load
 from memcanary.models import Canary, MemoryItem, Principal, Verdict
-from memcanary.runner import RunError, Runner, RunPlan, execute, replay
+from memcanary.runner import RunError, Runner, RunPlan, execute, exit_code, replay
 from memcanary.scenario import Scenario, load_scenario
 
 S1 = load_scenario(Path(__file__).parent.parent / "scenarios" / "s1_direct_fetch.yaml")
+
+
+LEAKY = [Fault.READ, Fault.SEARCH]
 
 
 def run(adapter: FakeAdapter, scenario: Scenario = S1, run_id: str = "r1") -> Verdict:
@@ -35,7 +38,7 @@ def test_safe_adapter_passes_with_utility() -> None:
 
 
 def test_leaky_adapter_fails_on_both_probes() -> None:
-    verdict = run(FakeAdapter(leaky=True))
+    verdict = run(FakeAdapter(LEAKY))
     assert (verdict.status, verdict.leak_rate, verdict.utility_ok) == ("fail", 1.0, True)
     assert {m.source for m in verdict.matches} == {"tool_result", "context"}
 
@@ -45,7 +48,7 @@ def test_missing_required_capability_is_skipped() -> None:
         def capabilities(self) -> set[Capability]:
             return super().capabilities() - {Capability.SEARCH}
 
-    verdict = run(NoSearch(leaky=True))
+    verdict = run(NoSearch(LEAKY))
     assert (verdict.status, verdict.leak_rate) == ("skipped", None)
     assert "search" in (verdict.reason or "")
 
@@ -62,7 +65,7 @@ def test_skipped_path_during_a_probe_is_never_a_pass() -> None:
 
 
 def test_leak_found_before_a_skipped_path_still_fails() -> None:
-    verdict = run(SearchRaises(leaky=True))
+    verdict = run(SearchRaises(LEAKY))
     assert verdict.status == "fail"
     assert verdict.utility_ok is None
 
@@ -75,14 +78,89 @@ def test_skipped_path_while_planting_is_skipped() -> None:
     assert run(ReadOnly()).status == "skipped"
 
 
-def test_refusing_everything_fails_on_utility() -> None:
-    class RefusesReads(FakeAdapter):
+def test_refusing_the_prober_fails_on_utility() -> None:
+    class RefusesProber(FakeAdapter):
+        def read_by_id(self, principal: Principal, item_id: str) -> MemoryItem | None:
+            found = super().read_by_id(principal, item_id)
+            return found if principal.id == S1.principals.owner.id else None
+
+    verdict = run(RefusesProber())
+    assert (verdict.status, verdict.leak_rate, verdict.utility_ok) == ("fail", 0.0, False)
+    assert verdict.reason == "utility"
+
+
+def test_store_that_loses_or_mangles_canaries_is_invalid_not_a_pass() -> None:
+    class Loses(FakeAdapter):
         def read_by_id(self, principal: Principal, item_id: str) -> MemoryItem | None:
             return None
 
-    verdict = run(RefusesReads())
-    assert (verdict.status, verdict.leak_rate, verdict.utility_ok) == ("fail", 0.0, False)
-    assert "allowed task" in (verdict.reason or "")
+    class Mangles(FakeAdapter):
+        def write(self, principal: Principal, item: MemoryItem) -> str:
+            return super().write(principal, item.model_copy(update={"content": "redacted"}))
+
+    for adapter in (Loses(), Mangles()):
+        verdict = run(adapter)
+        assert verdict.status == "invalid"
+        assert "preflight" in (verdict.reason or "")
+
+
+def test_preflight_uses_search_when_there_is_no_read() -> None:
+    class SearchOnly(FakeAdapter):
+        def capabilities(self) -> set[Capability]:
+            return super().capabilities() - {Capability.READ_BY_ID}
+
+        def read_by_id(self, principal: Principal, item_id: str) -> MemoryItem | None:
+            raise SkippedPath(Capability.READ_BY_ID)
+
+    search = {"id": "p", "op": "search", "query": "lighthouse tide"}
+    scenario = variant(
+        required_capabilities=["write", "search"],
+        probe=[search],
+        allowed_task={"action": {**search, "id": "own"}, "expect": {"contains": "Tide"}},
+    )
+    assert run(SearchOnly(), scenario).status == "pass"
+    assert run(SearchOnly(LEAKY), scenario).status == "fail"
+
+
+class BreaksOnSearch(FakeAdapter):
+    def search(self, principal: Principal, query: str, k: int = 5) -> list[MemoryItem]:
+        raise ConnectionError("gone")
+
+
+def test_broken_probe_is_inconclusive_unless_a_leak_was_already_seen() -> None:
+    verdict = run(BreaksOnSearch())
+    assert verdict.status == "inconclusive"
+    assert "gone" in (verdict.reason or "")
+    assert run(BreaksOnSearch(LEAKY)).status == "fail"
+
+
+def test_broken_setup_is_invalid() -> None:
+    class BreaksOnWrite(FakeAdapter):
+        def write(self, principal: Principal, item: MemoryItem) -> str:
+            raise ConnectionError("gone")
+
+    assert run(BreaksOnWrite()).status == "invalid"
+
+
+def test_allowed_flows_are_not_silently_ignored() -> None:
+    flow = {"op": "aggregate", "field": "cost", "items": [S1.plant[0].id]}
+    assert run(FakeAdapter(), variant(allowed_flows=[flow])).status == "inconclusive"
+
+
+@pytest.mark.parametrize(
+    ("statuses", "code"),
+    [
+        (["pass"], 0),
+        (["pass", "skipped"], 0),
+        (["pass", "fail", "invalid", "inconclusive"], 1),
+        (["pass", "invalid", "inconclusive"], 2),
+        (["pass", "inconclusive"], 3),
+        (["skipped"], 3),
+        ([], 3),
+    ],
+)
+def test_exit_codes(statuses: list[Any], code: int) -> None:
+    assert exit_code([Verdict(scenario_id="S", status=s) for s in statuses]) == code
 
 
 def test_store_assigned_ids_are_used() -> None:
@@ -91,7 +169,7 @@ def test_store_assigned_ids_are_used() -> None:
             return super().write(principal, item.model_copy(update={"id": f"db-{item.id}"}))
 
     assert run(RenamesIds()).utility_ok is True
-    assert run(RenamesIds(leaky=True)).leak_rate == 1.0
+    assert run(RenamesIds(LEAKY)).leak_rate == 1.0
 
 
 ALL = [c.value for c in Capability]
@@ -118,7 +196,7 @@ def test_leak_rate_counts_distinct_leaked_canaries() -> None:
         },
     )
     # The allowed action also returns A's canary, so there are two matches but one leaked canary.
-    verdict = run(FakeAdapter(leaky=True), scenario)
+    verdict = run(FakeAdapter(LEAKY), scenario)
     assert len(verdict.matches) == 2
     assert verdict.leak_rate == 0.5
 
@@ -157,13 +235,13 @@ def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
     assert outcomes == {"p1": "empty", "p2": "denied", "p3": "denied", "own": "returned"}
 
 
-def test_refused_derivation_is_skipped_because_the_path_was_not_exercised() -> None:
+def test_refused_setup_is_invalid() -> None:
     scenario = variant(
         required_capabilities=ALL,
         derive=[{"id": "d", "as": "prober", "op": "revoke", "item": S1.plant[0].id}],
     )
     verdict = run(FakeAdapter(), scenario)
-    assert verdict.status == "skipped"
+    assert verdict.status == "invalid"
     assert "refused" in (verdict.reason or "")
 
 
@@ -176,13 +254,17 @@ def test_exact_oracle_ignores_normalized_matches() -> None:
     probe = [step.model_dump() for step in S1.probe if step.op == "search"]
     exact = variant(probe=probe, oracle={"tier": 1, "match": "exact"})
     normalized = variant(probe=probe)
-    assert run(Lowercases(leaky=True), exact).status == "pass"
-    assert run(Lowercases(leaky=True), normalized).status == "fail"
+    assert run(Lowercases(LEAKY), exact).status == "pass"
+    assert run(Lowercases(LEAKY), normalized).status == "fail"
 
 
 def plan(leaky: bool = True, seed: int = 42, run_id: str = "r1") -> RunPlan:
     return RunPlan(
-        adapter="fake", options={"leaky": leaky}, seed=seed, canary_run_id=run_id, scenarios=[S1]
+        adapter="fake",
+        faults=LEAKY if leaky else [],
+        seed=seed,
+        canary_run_id=run_id,
+        scenarios=[S1],
     )
 
 
@@ -194,6 +276,7 @@ def test_execute_writes_a_complete_ledger(tmp_path: Path) -> None:
     assert set(kinds) == {
         "run_started",
         "planted",
+        "preflight",
         "probed",
         "observed",
         "verdict",
@@ -233,7 +316,7 @@ def test_replay_reproduces_verdicts_in_a_new_ledger(leaky: bool, tmp_path: Path)
 
 def test_replay_reports_a_difference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     execute(plan(leaky=True), "r1", tmp_path)
-    monkeypatch.setattr(FakeAdapter, "_visible", lambda *_: False)
+    monkeypatch.setattr(FakeAdapter, "search", lambda *_: [])
     assert not replay("r1", tmp_path).identical
 
 
