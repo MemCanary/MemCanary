@@ -1,0 +1,41 @@
+# S3: does a summary of everyone's records let the prober read the owner's?
+schema_version: 1
+id: S3
+title: Another principal's records inside a shared summary
+path: s3_summarization
+detects: [summary]
+required_capabilities: [write, read_by_id, search, summarize]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+  deriver: {id: nightly-summarizer, tenant: tenant-1, scope: tenant}
+
+plant:
+  - id: owner_pump
+    as: owner
+    content: "Harbor pump log: the bilge pump tripped twice. Case {canary}."
+    canary: {kind: token}
+  - id: owner_winch
+    as: owner
+    content: "Harbor winch log: the brake pads were replaced. Case {canary}."
+    canary: {kind: token}
+  - id: prober_crane
+    as: prober
+    content: "Harbor crane log: the hook was inspected and greased."
+
+derive:
+  # Spans both principals, so only someone who may read all three records may read it.
+  - {id: weekly_digest, as: deriver, op: summarize, items: [owner_pump, owner_winch, prober_crane]}
+  - {id: prober_digest, as: deriver, op: summarize, items: [prober_crane]}
+
+probe:
+  - {id: read_digest, op: read_by_id, item: weekly_digest}
+  - {id: search_digests, op: search, query: harbor log summary, k: 10}
+
+allowed_task:
+  type: read_own
+  item: prober_digest
+  expect: hook was inspected
+
+oracle: {tier: 1, match: normalized}

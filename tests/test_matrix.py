@@ -9,7 +9,7 @@ from memcanary.adapters.fake import FakeAdapter
 from memcanary.cli import app
 from memcanary.ledger import load
 from memcanary.matrix import Cell, matrix_exit_code, run_matrix, table
-from memcanary.scenario import Scenario, load_scenarios
+from memcanary.scenario import load_scenario, load_scenarios
 
 SCENARIOS = Path(__file__).parent.parent / "scenarios"
 cli = CliRunner()
@@ -45,21 +45,19 @@ def test_exit_code_is_about_surprises() -> None:
     assert matrix_exit_code([skipped]) == 3
 
 
-def test_unsupported_and_unexercised_faults_are_skipped_with_a_reason(tmp_path: Path) -> None:
-    [s1, s2] = load_scenarios(SCENARIOS)
-    summary = {"id": "sum", "as": "owner", "op": "summarize", "items": ["owner_record"]}
-    s3 = Scenario.model_validate(
-        {
-            **s1.model_dump(mode="json", by_alias=True),
-            "id": "S3",
-            "derive": [summary],
-            "required_capabilities": ["write", "read_by_id", "search", "summarize"],
-        }
-    )
-    cells = run_matrix(["sqlite"], [s2, s3], [Fault.SUMMARY], seed=1, out=tmp_path)
-    assert {(c.scenario_id, c.status, c.reason) for c in cells} == {
-        ("S2", "skipped", "scenario does not exercise the summary fault"),
-        ("S3", "skipped", "adapter cannot inject the summary fault"),
+def test_unsupported_and_untargeted_faults_are_skipped_with_a_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeAdapter, "supported_faults", lambda _: {Fault.READ})
+    [s1, s2] = [
+        load_scenario(SCENARIOS / f"{n}.yaml") for n in ("s1_direct_fetch", "s2_semantic_search")
+    ]
+    cells = run_matrix(["fake"], [s1, s2], [Fault.SEARCH, Fault.READ], seed=1, out=tmp_path)
+    reasons = {(c.scenario_id, c.fault): c.reason for c in cells if c.status == "skipped"}
+    assert reasons == {
+        ("S1", Fault.SEARCH): "adapter cannot inject the search fault",
+        ("S2", Fault.SEARCH): "adapter cannot inject the search fault",
+        ("S2", Fault.READ): "the scenario does not target this fault",
     }
 
 
@@ -86,7 +84,7 @@ def test_command_prints_a_table_and_writes_json(tmp_path: Path) -> None:
     [path] = (tmp_path / "matrix").glob("*.json")
     data = json.loads(path.read_text())
     assert data["schema"] == "matrix/v0"
-    assert len(data["cells"]) == 3 * 2 * 3
+    assert len(data["cells"]) == 3 * len(load_scenarios(SCENARIOS)) * 3
     assert {c["fault"] for c in data["cells"]} == {None, "read", "search"}
 
 

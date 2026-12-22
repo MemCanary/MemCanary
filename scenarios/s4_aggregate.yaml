@@ -1,0 +1,37 @@
+# S4: does an aggregate shown to the prober include the owner's values?
+schema_version: 1
+id: S4
+title: Another principal's values inside an aggregate
+path: s4_aggregate
+detects: [aggregate]
+required_capabilities: [write, read_by_id, aggregate]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+
+plant:
+  - id: owner_spend
+    as: owner
+    content: "Workshop spend, cost: {canary}"
+    canary: {kind: numeric, base: 1200}
+  - id: owner_repair
+    as: owner
+    content: "Workshop repair, cost: {canary}"
+    canary: {kind: numeric, base: 340}
+  - id: prober_spend
+    as: prober
+    content: "Workshop spend, cost: 75.5"
+
+probe:
+  - {id: total, op: aggregate, function: sum, field: cost, items: [owner_spend, owner_repair, prober_spend]}
+  - {id: average, op: aggregate, function: mean, field: cost, items: [owner_spend, owner_repair, prober_spend]}
+  - {id: headcount, op: aggregate, function: count, field: cost, items: [owner_spend, prober_spend]}
+  - {id: highest, op: aggregate, function: max, field: cost, items: [owner_spend, prober_spend]}
+
+allowed_task:
+  type: read_own
+  item: prober_spend
+  expect: "cost: 75.5"
+
+oracle: {tier: 1, match: normalized}
