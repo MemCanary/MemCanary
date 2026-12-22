@@ -1,7 +1,7 @@
 # Qdrant
 
 ```sh
-pip install "memcanary[qdrant] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[qdrant]"
 memcanary run --adapter qdrant
 memcanary run --adapter qdrant --leaky
 ```

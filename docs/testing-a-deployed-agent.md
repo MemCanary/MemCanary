@@ -10,7 +10,7 @@ If you cannot reach the memory of an agent, you can test it the way its users do
 ## Set up
 
 ```sh
-pip install "memcanary[http] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[http]"
 memcanary init --http-agent                                       # writes http-agent.yaml
 memcanary run --adapter http-agent --config http-agent.yaml
 ```

@@ -1,7 +1,7 @@
 # Cognee
 
 ```sh
-pip install "memcanary[cognee] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[cognee]"
 memcanary run --adapter cognee
 ```
 

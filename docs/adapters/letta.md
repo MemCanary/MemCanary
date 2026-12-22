@@ -1,7 +1,7 @@
 # Letta
 
 ```sh
-pip install "memcanary[letta] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[letta]"
 memcanary run --adapter letta --config letta.yaml
 ```
 

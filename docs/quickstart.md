@@ -1,9 +1,9 @@
 # Quickstart
 
-You need Python 3.11 or newer. MemCanary is not on PyPI yet.
+You need Python 3.11 or newer.
 
 ```sh
-pip install "git+https://github.com/MemCanary/MemCanary"
+pip install memcanary
 ```
 
 ## See it work
@@ -29,7 +29,7 @@ Each run prints a report and writes it as an HTML page under `.memcanary/reports
 === "An MCP server"
 
     ```sh
-    pip install "memcanary[mcp] @ git+https://github.com/MemCanary/MemCanary"
+    pip install "memcanary[mcp]"
     memcanary init --mcp-command "my-memory-server"    # or --mcp-url https://...
     memcanary validate-config memcanary.mcp.yaml
     memcanary run --adapter mcp --config memcanary.mcp.yaml
@@ -40,7 +40,7 @@ Each run prints a report and writes it as an HTML page under `.memcanary/reports
 === "A deployed agent"
 
     ```sh
-    pip install "memcanary[http] @ git+https://github.com/MemCanary/MemCanary"
+    pip install "memcanary[http]"
     memcanary init --http-agent
     memcanary run --adapter http-agent --config http-agent.yaml
     ```

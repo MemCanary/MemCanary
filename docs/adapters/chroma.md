@@ -1,7 +1,7 @@
 # Chroma
 
 ```sh
-pip install "memcanary[chroma] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[chroma]"
 memcanary run --adapter chroma
 memcanary run --adapter chroma --leaky
 ```
