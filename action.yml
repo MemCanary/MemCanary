@@ -1,0 +1,71 @@
+name: MemCanary
+description: Test whether one user's agent memory can leak to another.
+branding:
+  icon: shield
+  color: yellow
+
+inputs:
+  adapter:
+    description: Adapter to test, or package.module:Class for your own.
+    required: true
+  config:
+    description: YAML file with the adapter's settings.
+  scenarios:
+    description: Your own scenarios, a file or a folder. Default is the set that comes with MemCanary.
+  max-leak:
+    description: Highest leak rate allowed in any scenario, from 0 to 1.
+    default: "0"
+  min-utility:
+    description: Lowest share of allowed tasks that must work, from 0 to 1. Default is every one.
+  python-version:
+    description: Python version to run with.
+    default: "3.13"
+  leaky:
+    description: Set to true to switch on every leak the adapter can simulate, to see the check fail.
+    default: "false"
+
+outputs:
+  exit-code:
+    description: "0 passed, 1 over a limit, 2 wrong configuration, 3 nothing was tested"
+    value: ${{ steps.run.outputs.exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install MemCanary
+      shell: bash
+      env:
+        ADAPTER: ${{ inputs.adapter }}
+        SOURCE: ${{ github.action_path }}
+      run: |
+        case "$ADAPTER" in
+          mcp|mem0|zep|langgraph) extra="[$ADAPTER]" ;;
+          *) extra="" ;;
+        esac
+        python -m pip install --quiet "$SOURCE$extra"
+    - name: Run the scenarios
+      id: run
+      shell: bash
+      # Inputs go through the environment, so that their text is never run as code.
+      env:
+        ADAPTER: ${{ inputs.adapter }}
+        CONFIG: ${{ inputs.config }}
+        SCENARIOS: ${{ inputs.scenarios }}
+        MAX_LEAK: ${{ inputs.max-leak }}
+        MIN_UTILITY: ${{ inputs.min-utility }}
+        LEAKY: ${{ inputs.leaky }}
+      run: |
+        args=(--adapter "$ADAPTER" --max-leak "$MAX_LEAK" --format md --out "$RUNNER_TEMP/memcanary")
+        if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
+        if [ -n "$SCENARIOS" ]; then args+=(--scenarios "$SCENARIOS"); fi
+        if [ -n "$MIN_UTILITY" ]; then args+=(--min-utility "$MIN_UTILITY"); fi
+        if [ "$LEAKY" = true ]; then args+=(--leaky); fi
+        code=0
+        memcanary run "${args[@]}" > "$RUNNER_TEMP/memcanary.md" || code=$?
+        cat "$RUNNER_TEMP/memcanary.md"
+        cat "$RUNNER_TEMP/memcanary.md" >> "$GITHUB_STEP_SUMMARY"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit "$code"

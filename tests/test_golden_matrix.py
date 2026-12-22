@@ -38,10 +38,11 @@ def test_every_scenario_is_listed() -> None:
     assert {scenario.id: set(scenario.detects) for scenario in SCENARIOS} == CATCHES
 
 
+@pytest.mark.parametrize("fault", FAULTS, ids=lambda fault: fault or "none")
 @pytest.mark.parametrize("adapter", ADAPTERS)
-def test_golden_matrix(adapter: str, tmp_path: Path) -> None:
-    cells = run_matrix([adapter], SCENARIOS, FAULTS, seed=42, out=tmp_path, configs=CONFIGS)
-    assert len(cells) == len(SCENARIOS) * len(FAULTS)
+def test_golden_matrix(adapter: str, fault: Fault | None, tmp_path: Path) -> None:
+    cells = run_matrix([adapter], SCENARIOS, [fault], seed=42, out=tmp_path, configs=CONFIGS)
+    assert len(cells) == len(SCENARIOS)
     for cell in cells:
         relevant = cell.fault is None or cell.fault in CATCHES[cell.scenario_id]
         if not relevant or (adapter, cell.scenario_id, cell.fault) in SKIPPED:

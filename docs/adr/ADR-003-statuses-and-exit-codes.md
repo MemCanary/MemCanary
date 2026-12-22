@@ -33,6 +33,9 @@ A scenario counts as **tested** if it passed or failed. The other three statuses
 | 2 | The command or its configuration was wrong, so no run took place |
 | 3 | Nothing was tested |
 
+`--max-leak` and `--min-utility` move the line for code 1. The defaults are no leak and no failed allowed task.
+They do not change any status in the report.
+
 With `--fail-on-skipped`, any scenario that was not tested makes the run exit 1.
 
 `memcanary matrix` injects faults on purpose, so its code is about surprises: 0 if strict runs passed and

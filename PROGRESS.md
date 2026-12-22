@@ -46,12 +46,12 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase F: Sprint 6, integrations (`sprint-6`)
 
-- [ ] F1 pytest plugin
-- [ ] F2 GitHub Action and self-test
-- [ ] F3 Dockerfile
-- [ ] F4 promptfoo
-- [ ] F5 PyRIT
-- [ ] F6 Example agent
+- [x] F1 pytest plugin
+- [x] F2 GitHub Action and self-test
+- [x] F3 Dockerfile
+- [x] F4 promptfoo
+- [x] F5 PyRIT
+- [x] F6 Example agent
 
 ## Phase G: Sprint 7, vendor adapters and importer (`sprint-7`)
 
@@ -91,6 +91,11 @@ Nothing yet.
   who shared one item has not shared their others.
 - E4: the MCP tools live in the package, and the leaky test server reuses them. `reset_memories` and
   `allow_aggregates` exist only with `--test-tools`.
+- F1: with `--leakage`, `inconclusive` and `invalid` fail a test, because pytest has no quieter way to say that
+  nothing was tested. Scenarios are bundled in the package, so an installed copy works without the repository.
+- F1: `--adapter` also accepts `package.module:Class`.
+- F2: the Action has an extra input, `leaky`, which the self-test needs.
+- F5: the export follows the format in the open PyRIT pull request #5349, which may still change.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner

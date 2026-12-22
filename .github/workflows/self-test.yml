@@ -1,0 +1,45 @@
+name: Self-test
+
+# Runs the Action from this commit: it must pass on the governed store and fail on a leaky one.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  governed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./
+        with:
+          adapter: governed
+
+  leaky:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./
+        id: leaky
+        continue-on-error: true
+        with:
+          adapter: fake
+          leaky: true
+      - name: The leaky store was caught
+        env:
+          OUTCOME: ${{ steps.leaky.outcome }}
+          CODE: ${{ steps.leaky.outputs.exit-code }}
+        run: test "$OUTCOME" = failure && test "$CODE" = 1
+
+  own-adapter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./
+        with:
+          adapter: agent:AgentAdapter
+          config: examples/agent-with-memory/governed.yaml
+        env:
+          PYTHONPATH: examples/agent-with-memory

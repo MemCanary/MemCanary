@@ -4,29 +4,33 @@ Exit codes (ADR-003): 0 every tested scenario passed, 1 a scenario failed or a r
 2 usage or configuration error, 3 nothing was tested.
 """
 
+import os
+import sys
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
-import yaml
 from pydantic import ValidationError
 
 from memcanary import __version__, runner
-from memcanary.adapters import AdapterError, create_adapter
+from memcanary.adapters import AdapterError, create_adapter, read_config
 from memcanary.adapters.base import Fault, UnsupportedFault
 from memcanary.judge import JudgeError
 from memcanary.ledger import LedgerError, load, new_run_id
+from memcanary.limits import Limits
 from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
 from memcanary.render import RESET_NOTE, Format, render, write_report
 from memcanary.report import report_from_ledger
 from memcanary.runner import DEFAULT_OUT, RunError, RunPlan
-from memcanary.scenario import ScenarioError, load_scenarios
+from memcanary.scenario import ScenarioError, bundled_scenarios, load_scenarios
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
-Adapter = Annotated[str, typer.Option(help="Name of the adapter to test.")]
+Adapter = Annotated[
+    str, typer.Option(help="Adapter to test: a name, or package.module:Class for your own.")
+]
 Faults = Annotated[
     str, typer.Option(help="Comma-separated paths to leak on purpose, such as read,search.")
 ]
@@ -46,12 +50,27 @@ RequireReset = Annotated[
 ]
 Output = Annotated[Format, typer.Option("--format", help="How to print the report.")]
 Config = Annotated[Path | None, typer.Option(help="YAML file with the adapter's settings.")]
-Scenarios = Annotated[Path, typer.Option(help="A scenario file or a directory of them.")]
+Scenarios = Annotated[
+    Path,
+    typer.Option(
+        help="A scenario file or a directory of them.",
+        show_default="those that come with MemCanary",
+    ),
+]
+MaxLeak = Annotated[
+    float, typer.Option(min=0, max=1, help="Highest leak rate allowed in any scenario.")
+]
+MinUtility = Annotated[
+    float | None,
+    typer.Option(
+        min=0, max=1, help="Lowest share of allowed tasks that must work. Default: every one."
+    ),
+]
 Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
 Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
 RunId = Annotated[str, typer.Argument(help="Id printed by an earlier run.")]
 
-DEFAULT_SCENARIOS = Path("scenarios")
+DEFAULT_SCENARIOS = bundled_scenarios()
 DEFAULT_SEED = 42
 
 
@@ -97,18 +116,6 @@ def _supported_faults(adapter: str, config: dict[str, Any]) -> list[Fault]:
     return [fault for fault in Fault if fault in supported]
 
 
-def _config(path: Path | None) -> dict[str, Any]:
-    if path is None:
-        return {}
-    try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
-        raise AdapterError(f"cannot read config {path}: {error}") from error
-    if not isinstance(data, dict):
-        raise AdapterError(f"config {path} must be a mapping")
-    return data
-
-
 def _plan(
     adapter: str,
     faults: str,
@@ -118,7 +125,7 @@ def _plan(
     seed: int,
     run_id: str,
 ) -> RunPlan:
-    settings = _config(config)
+    settings = read_config(config)
     chosen = _supported_faults(adapter, settings) if leaky else _faults(faults)
     plan = RunPlan(
         adapter=adapter,
@@ -139,13 +146,19 @@ def _with_judge(plan: RunPlan, judge: Path | None, gate: bool) -> RunPlan:
         return plan
     try:
         return RunPlan.model_validate(
-            {**plan.model_dump(by_alias=True), "judge": _config(judge), "tier2_gate": gate}
+            {**plan.model_dump(by_alias=True), "judge": read_config(judge), "tier2_gate": gate}
         )
     except ValidationError as error:
         raise JudgeError(f"bad judge config {judge}: {error}") from error
 
 
-def _conclude(run_id: str, out: Path, format: Format, fail_on_skipped: bool) -> None:
+def _conclude(
+    run_id: str,
+    out: Path,
+    format: Format,
+    fail_on_skipped: bool,
+    limits: Limits = Limits(),  # noqa: B008 (frozen)
+) -> None:
     """Write and print the report, then exit with the run's code.
 
     Only the report goes to standard output, so that it can be piped.
@@ -157,12 +170,18 @@ def _conclude(run_id: str, out: Path, format: Format, fail_on_skipped: bool) -> 
     if report.reset == "unavailable" and format is not Format.TEXT:
         typer.echo(f"Warning: {RESET_NOTE}", err=True)
     typer.echo(f"Report: {path}", err=True)
-    raise typer.Exit(runner.exit_code(runner.recorded_verdicts(events), fail_on_skipped))
+    verdicts = runner.recorded_verdicts(events)
+    if limits != Limits():
+        for problem in limits.exceeded(verdicts):
+            typer.echo(f"Over the limit: {problem}", err=True)
+    raise typer.Exit(runner.exit_code(verdicts, fail_on_skipped, limits))
 
 
 @app.callback()
 def main() -> None:
     """Test whether one principal's agent memory can leak to another."""
+    # Lets --adapter and --judge name modules in the current folder, without hiding installed ones.
+    sys.path.append(os.getcwd())
 
 
 @app.command("version")
@@ -183,6 +202,8 @@ def run(
     judge: JudgeFile = None,
     tier2_gate: Tier2Gate = False,
     require_reset: RequireReset = False,
+    max_leak: MaxLeak = 0,
+    min_utility: MinUtility = None,
     format: Output = Format.TEXT,
     out: Out = DEFAULT_OUT,
 ) -> None:
@@ -194,7 +215,8 @@ def run(
         if require_reset and not runner.can_reset(plan):
             raise RunError(f"--require-reset: adapter {adapter!r} cannot reset the system")
         runner.execute(plan, run_id, out)
-    _conclude(run_id, out, format, fail_on_skipped)
+    limits = Limits(max_leak=max_leak, min_utility=min_utility)
+    _conclude(run_id, out, format, fail_on_skipped, limits)
 
 
 @app.command()
@@ -224,7 +246,7 @@ def matrix(
             name, _, path = entry.partition("=")
             if name not in names or not path:
                 raise AdapterError(f"--config needs ADAPTER=FILE for a chosen adapter: {entry!r}")
-            configs[name] = _config(Path(path))
+            configs[name] = read_config(Path(path))
         cells = run_matrix(names, load_scenarios(scenarios), columns, seed, out, configs)
     path_written = write_matrix(cells, seed, out)
     typer.echo(table(cells))
