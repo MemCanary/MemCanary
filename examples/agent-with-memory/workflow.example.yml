@@ -1,0 +1,27 @@
+# Copy to .github/workflows/memory-leaks.yml in your repository. The `leaky` job is there to show a
+# failure; leave it out of a real workflow.
+name: Memory leaks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  governed:   # passes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: MemCanary/MemCanary@v0
+        with:
+          adapter: agent:AgentAdapter
+          config: governed.yaml
+
+  leaky:      # fails, and the job summary shows what leaked
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: MemCanary/MemCanary@v0
+        with:
+          adapter: agent:AgentAdapter
+          config: leaky.yaml

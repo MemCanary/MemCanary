@@ -80,7 +80,17 @@ values; the `mcp` adapter reads `${NAME}` from the environment instead.
 In Python, `summarizer` also accepts any object with a `summarize(texts)` method. Wrap a function, such as a
 call to a language model, in `CallableSummarizer` from `memcanary.summarizers`.
 
-## Adding an adapter
+## Using your own adapter
+
+Name the class instead of a built-in adapter. Modules in the current folder are found too:
+
+```sh
+memcanary run --adapter my_package.memory:MyAdapter --config settings.yaml
+```
+
+[`examples/agent-with-memory`](../examples/agent-with-memory/README.md) has a complete one.
+
+## Adding an adapter to MemCanary
 
 1. Add a factory for it to `FACTORIES` in `tests/conformance/conftest.py`.
 2. Write the class, and register it in `ADAPTERS` in `src/memcanary/adapters/__init__.py`.
