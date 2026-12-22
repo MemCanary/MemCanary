@@ -3,8 +3,7 @@ name: Nightly
 # The property tests with far more examples than a pull request has time for.
 on:
   schedule:
-    # Sundays only while the repository is private, to save Actions minutes. Nightly: "17 3 * * *"
-    - cron: "17 3 * * 0"
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:

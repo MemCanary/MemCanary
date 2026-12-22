@@ -196,9 +196,8 @@ In this order:
       GitHub has retargeted the next PR to `main` before merging it.
 - [x] Merge the launch PRs in number order, #9 to #18, with the same check. Done on 2026-12-22.
 - [x] Decide whether to delete the merged branches. Deleted, with the `sprint-*` branches, on 2026-12-22.
-- [ ] Make the repository public. Badges, `pip install` from GitHub and the Action only work for others after that.
-- [ ] After that, switch the property tests in `.github/workflows/nightly.yml` back from weekly (Sunday) to nightly:
-      `cron: "17 3 * * *"`. They run weekly while the repository is private, to save Actions minutes.
+- [x] Make the repository public. Badges, `pip install` from GitHub and the Action only work for others after that.
+- [x] After that, switch the property tests in `.github/workflows/nightly.yml` back from weekly to nightly.
 - [ ] After that, open the Colab and Codespaces links in the README once. They need a public repository.
 - [ ] Configure a trusted publisher on PyPI for `release.yml`, then push the tag `v0.1.0`. Set the date in
       `CHANGELOG.md` first.

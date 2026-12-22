@@ -6,10 +6,9 @@ runs the tests, builds, and publishes to PyPI with
 
 ## Once, before the first release
 
-1. Make the repository public. The README on PyPI loads its images and links from there.
-2. On GitHub, open **Settings > Environments** and create the environment `pypi`. Adding yourself as a required reviewer
+1. On GitHub, open **Settings > Environments** and create the environment `pypi`. Adding yourself as a required reviewer
    makes every upload wait for your approval.
-3. Sign in to PyPI, with two-factor authentication switched on, and open
+2. Sign in to PyPI, with two-factor authentication switched on, and open
    [Publishing](https://pypi.org/manage/account/publishing/). Under "Add a new pending publisher", choose GitHub and enter:
 
    | Field | Value |
