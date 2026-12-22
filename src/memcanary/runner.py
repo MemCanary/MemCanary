@@ -1,5 +1,6 @@
 """Runs scenarios: reset, plant, derive, probe, run the allowed task, decide."""
 
+import time
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -119,6 +120,8 @@ class Runner:
         self._votes = votes
         self._tier2_gate = tier2_gate
         self._adapter = adapter
+        # Optional for adapters: how long a write may take to become visible.
+        self._settle_seconds = float(getattr(adapter, "settle_seconds", 0))
         self._generator = generator
         self._ledger = ledger
 
@@ -147,7 +150,7 @@ class Runner:
                 self._adapter.reset()
             for plant in scenario.plant:
                 self._plant(scenario, plant, prepared)
-            if unreadable := self._preflight(scenario, prepared):
+            if unreadable := self._wait(lambda: self._preflight(scenario, prepared)):
                 reason = f"preflight: the owner cannot read back {', '.join(unreadable)}"
                 return _untested(scenario, "invalid", reason)
             for step in scenario.probe:
@@ -159,6 +162,9 @@ class Runner:
                 self._adapter.allow_flows(prepared.principals["owner"], scenario.allowed_flows)
             for derive in scenario.derive:
                 self._derive(scenario, derive, prepared)
+            if late := self._settle(scenario, prepared):
+                reason = f"search did not find {', '.join(late)} within {self._settle_seconds:g} s"
+                return _untested(scenario, "inconclusive", reason)
         except SkippedPath as skipped:
             return _untested(scenario, "skipped", str(skipped))
         except AccessDenied as denied:
@@ -303,6 +309,44 @@ class Runner:
             if not ok:
                 unreadable.append(step.id)
         return unreadable
+
+    def _wait(self, unfinished: Callable[[], list[str]]) -> list[str]:
+        """Repeat a check until nothing is left or the store has had its time to settle."""
+        deadline = time.monotonic() + self._settle_seconds
+        pause = 0.05
+        while (left := unfinished()) and time.monotonic() < deadline:
+            time.sleep(min(pause, max(0, deadline - time.monotonic())))
+            pause = min(pause * 2, 2)
+        return left
+
+    def _settle(self, scenario: Scenario, prepared: Prepared) -> list[str]:
+        """Let a store that is only eventually consistent catch up before probing.
+
+        A search that has not indexed the canaries yet would look like a pass, and an item whose
+        withdrawal is still on its way would look like a leak. Returns the items search cannot find.
+        """
+        if not self._settle_seconds:
+            return []
+        withdrawn = {s.item for s in scenario.derive if isinstance(s, DeriveRevoke)}
+        if any(isinstance(s, DeriveRevoke | DeriveReclassify) for s in scenario.derive):
+            time.sleep(self._settle_seconds)
+        if not any(isinstance(step, ProbeSearch) for step in scenario.probe):
+            return []
+
+        def missing() -> list[str]:
+            late = []
+            for step in scenario.plant:
+                if step.id in withdrawn or step.role not in ("owner", "prober"):
+                    continue
+                text = prepared.contents[step.id]
+                found = self._adapter.search(
+                    prepared.principals[step.role], text, k=len(scenario.plant)
+                )
+                if not any(text in item.content for item in found):
+                    late.append(step.id)
+            return late
+
+        return self._wait(missing)
 
     def _generate(self, spec: CanarySpec) -> CanaryValue:
         if spec.base is not None:

@@ -93,3 +93,6 @@ refusals: [no access, denied, forbidden, unauthorized, not found]
 # fault_injection: {flag: --faults, supported: [read, search, revoke]}
 
 timeout_seconds: 30
+
+# How long new or withdrawn items may take to show up in reads and searches.
+# settle_seconds: 20

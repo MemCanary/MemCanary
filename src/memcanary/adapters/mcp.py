@@ -117,6 +117,7 @@ class McpConfig(Model):
     refusals: list[str] = ["no access", "denied", "forbidden", "unauthorized", "not found"]
     fault_injection: FaultMapping | None = None
     timeout_seconds: float = Field(default=30, gt=0)
+    settle_seconds: float = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -153,6 +154,7 @@ class McpAdapter:
         except ValidationError as error:
             raise AdapterError(f"bad MCP mapping: {error}") from error
         self.faults = check_faults(faults, self.supported_faults())
+        self.settle_seconds = self._map.settle_seconds
         self._sessions: dict[Principal | None, _Session] = {}
 
     def capabilities(self) -> set[Capability]:
