@@ -102,7 +102,7 @@ src/memcanary/
   summarizers.py     # pluggable summarizers for the baselines
   settings.py        # ${ENV} expansion and dotted paths for config files
 action.yml           # GitHub Action; self-test.yml runs it
-integrations/        # promptfoo and PyRIT, experimental
+integrations/        # promptfoo and PyRIT, experimental; promptfoo/upstream is a plugin to propose to them
 examples/            # example adapter configs, an example agent and a notebook (commit it without outputs)
 .devcontainer/       # for Codespaces
 scenarios/           # scenario YAML (data, not code)
