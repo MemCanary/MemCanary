@@ -6,6 +6,15 @@ You need Python 3.11 or newer. MemCanary is not on PyPI yet.
 pip install "git+https://github.com/MemCanary/MemCanary"
 ```
 
+## See it work
+
+```sh
+memcanary demo
+```
+
+This runs every scenario on a store that leaks on purpose and on one that does not, and opens the result in your
+browser. It needs no keys, files or network. Add `--no-open` to stay in the terminal.
+
 ## See a pass and a failure
 
 ```sh
