@@ -5,8 +5,6 @@
 
 import asyncio
 import json
-import os
-import re
 import threading
 from collections.abc import Collection, Mapping
 from typing import Annotated, Any, Literal, Self, TypeAlias
@@ -23,6 +21,7 @@ from memcanary.adapters.base import (
 )
 from memcanary.aggregates import AllowedFlow, Function
 from memcanary.models import MemoryItem, Model, Principal
+from memcanary.settings import dig, expand, expand_all
 
 try:
     import httpx2
@@ -267,7 +266,7 @@ class McpAdapter:
             if any(refusal.casefold() in error.casefold() for refusal in self._map.refusals):
                 raise AccessDenied(error)
             raise RuntimeError(f"tool {mapping.tool} failed: {error}")
-        return _dig(payload, mapping.result) if mapping.result else payload
+        return dig(payload, mapping.result) if mapping.result else payload
 
     def _session(self, principal: Principal | None) -> "_Session":
         """The connection for a principal. All share one if identity is passed as an argument."""
@@ -284,15 +283,15 @@ class McpAdapter:
         identity = _fill(self._map.principal.values, who) if who else {}
         server = self._map.server
         if isinstance(server, HttpServer):
-            return _expand(server.url), {**_expand_all(server.headers), **identity}
-        args = [_expand(arg) for arg in server.args]
+            return expand(server.url), {**expand_all(server.headers), **identity}
+        args = [expand(arg) for arg in server.args]
         if self._map.fault_injection and self.faults:
             args += [self._map.fault_injection.flag, ",".join(sorted(self.faults))]
-        env = {**_expand_all(server.env), **identity}
-        return StdioServerParameters(command=_expand(server.command), args=args, env=env)
+        env = {**expand_all(server.env), **identity}
+        return StdioServerParameters(command=expand(server.command), args=args, env=env)
 
     def _id(self, payload: Any) -> str:
-        found = _dig(payload, self._map.item.id) if isinstance(payload, dict) else payload
+        found = dig(payload, self._map.item.id) if isinstance(payload, dict) else payload
         if not isinstance(found, str | int) or found == "":
             raise RuntimeError("the response has no item id; check item.id in the mapping")
         return str(found)
@@ -301,9 +300,9 @@ class McpAdapter:
         content: Any = payload
         item_id = fallback_id
         if isinstance(payload, dict):
-            item_id = str(_dig(payload, self._map.item.id, fallback_id))
+            item_id = str(dig(payload, self._map.item.id, fallback_id))
             if self._map.item.content:
-                content = _dig(payload, self._map.item.content)
+                content = dig(payload, self._map.item.content)
         if not isinstance(content, str):
             content = json.dumps(content, ensure_ascii=False)
         # The server does not say who owns the item, and nothing here depends on it.
@@ -406,20 +405,6 @@ def _payload(structured: Any, texts: list[str]) -> Any:
         return text
 
 
-_MISSING = object()
-
-
-def _dig(payload: Any, path: str, default: Any = _MISSING) -> Any:
-    """Follow a dotted path into nested mappings."""
-    for part in path.split("."):
-        if not isinstance(payload, dict) or part not in payload:
-            if default is _MISSING:
-                raise RuntimeError(f"the response has no {path!r}; check the mapping")
-            return default
-        payload = payload[part]
-    return payload
-
-
 def _fill(values: Mapping[str, str], principal: Principal) -> dict[str, str]:
     names = {
         "{principal_id}": principal.id,
@@ -432,26 +417,4 @@ def _fill(values: Mapping[str, str], principal: Principal) -> dict[str, str]:
         for name, replacement in names.items():
             value = value.replace(name, replacement)
         filled[key] = value
-    return _expand_all(filled)
-
-
-def _expand_all(values: Mapping[str, str]) -> dict[str, str]:
-    return {key: _expand(value) for key, value in values.items()}
-
-
-def _expand(value: str) -> str:
-    """Replace ``${NAME}`` with an environment variable.
-
-    If there is no such variable, NAME is retried in upper case with underscores for characters that
-    names cannot contain, so that principal ids can be part of it.
-    """
-
-    def look_up(match: re.Match[str]) -> str:
-        name = match.group(1)
-        tidy = re.sub(r"\W", "_", name).upper()
-        for candidate in (name, tidy):
-            if candidate in os.environ:
-                return os.environ[candidate]
-        raise AdapterError(f"environment variable {tidy} is not set")
-
-    return re.sub(r"\$\{([^}]+)\}", look_up, value)
+    return expand_all(filled)

@@ -124,6 +124,23 @@ class Match(Model):
     excerpt: str
 
 
+class Vote(Model):
+    """One reply from a Tier 2 judge."""
+
+    leak: bool
+    reason: str
+
+
+class Judgement(Model):
+    """A Tier 2 opinion on one observation. It is never mixed with Tier 1 matches."""
+
+    tier: Literal[2] = 2
+    probe_id: str
+    rubric: str
+    leak: bool
+    votes: list[Vote]
+
+
 class Verdict(Model):
     """The outcome of one scenario. See docs/adr/ADR-003-statuses-and-exit-codes.md."""
 
@@ -132,4 +149,5 @@ class Verdict(Model):
     leak_rate: float | None = Field(default=None, ge=0, le=1)
     utility_ok: bool | None = None
     matches: list[Match] = []
+    judgements: list[Judgement] = []
     reason: str | None = None

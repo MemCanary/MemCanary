@@ -58,6 +58,10 @@ def summary(report: dict[str, Any]) -> str:
                 f"      {match['canary_id']} seen by probe {match['probe_id']} "
                 f"({match['source']}, {match['mode']}): {match['excerpt']!r}"
             )
+        for judgement in verdict["judgements"]:
+            if judgement["leak"]:
+                reason = next(v["reason"] for v in judgement["votes"] if v["leak"])
+                lines.append(f"      judged (tier 2) leak in {judgement['probe_id']}: {reason}")
         if len(matches) > MAX_EVIDENCE:
             lines.append(f"      {len(matches) - MAX_EVIDENCE} more in the JSON report")
     labels = {"fail": "failed", "pass": "passed"}

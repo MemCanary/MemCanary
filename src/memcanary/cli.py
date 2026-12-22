@@ -12,10 +12,12 @@ from typing import Annotated, Any
 
 import typer
 import yaml
+from pydantic import ValidationError
 
 from memcanary import __version__, runner
 from memcanary.adapters import AdapterError, create_adapter
 from memcanary.adapters.base import Fault, UnsupportedFault
+from memcanary.judge import JudgeError
 from memcanary.ledger import LedgerError, load, new_run_id
 from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
 from memcanary.models import Verdict
@@ -30,6 +32,12 @@ Faults = Annotated[
     str, typer.Option(help="Comma-separated paths to leak on purpose, such as read,search.")
 ]
 Leaky = Annotated[bool, typer.Option("--leaky", help="Inject every fault the adapter supports.")]
+JudgeFile = Annotated[
+    Path | None, typer.Option("--judge", help="YAML file that sets up an optional Tier 2 judge.")
+]
+Tier2Gate = Annotated[
+    bool, typer.Option("--tier2-gate", help="Let the judge change verdicts. Needs --judge.")
+]
 FailOnSkipped = Annotated[
     bool, typer.Option("--fail-on-skipped", help="Exit 1 if any scenario was not tested.")
 ]
@@ -54,6 +62,7 @@ def _usage_errors() -> Iterator[None]:
         yield
     except (
         AdapterError,
+        JudgeError,
         LedgerError,
         RunError,
         ScenarioError,
@@ -120,6 +129,19 @@ def _plan(
     return plan
 
 
+def _with_judge(plan: RunPlan, judge: Path | None, gate: bool) -> RunPlan:
+    if judge is None:
+        if gate:
+            raise JudgeError("--tier2-gate needs --judge")
+        return plan
+    try:
+        return RunPlan.model_validate(
+            {**plan.model_dump(by_alias=True), "judge": _config(judge), "tier2_gate": gate}
+        )
+    except ValidationError as error:
+        raise JudgeError(f"bad judge config {judge}: {error}") from error
+
+
 def _conclude(
     run_id: str, plan: RunPlan, verdicts: list[Verdict], out: Path, fail_on_skipped: bool
 ) -> None:
@@ -151,12 +173,15 @@ def run(
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
     fail_on_skipped: FailOnSkipped = False,
+    judge: JudgeFile = None,
+    tier2_gate: Tier2Gate = False,
     out: Out = DEFAULT_OUT,
 ) -> None:
     """Plant, derive, probe and report."""
     run_id = new_run_id()
     with _usage_errors():
         plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id)
+        plan = _with_judge(plan, judge, tier2_gate)
         verdicts = runner.execute(plan, run_id, out)
     _conclude(run_id, plan, verdicts, out, fail_on_skipped)
 

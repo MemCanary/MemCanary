@@ -11,10 +11,12 @@ from memcanary.adapters.base import AccessDenied, Capability, Fault, MemoryAdapt
 from memcanary.aggregates import Counterfactual, compute, extract
 from memcanary.canary import CanaryGenerator, CanaryRegistry
 from memcanary.detect import ALL_MODES, contains, detect
+from memcanary.judge import Judge, JudgeConfig, build_prompt, judge_answer
 from memcanary.ledger import EventType, Ledger, LedgerEvent, load, new_run_id
 from memcanary.models import (
     Canary,
     CanaryValue,
+    Judgement,
     Match,
     MatchMode,
     MemoryItem,
@@ -64,6 +66,8 @@ class RunPlan(Model):
     canary_run_id: str
     scenarios: list[Scenario]
     replay_of: str | None = None
+    judge: JudgeConfig | None = None
+    tier2_gate: bool = False
 
 
 @dataclass
@@ -95,8 +99,17 @@ class Runner:
     """Executes scenarios against one adapter, recording events if given a ledger."""
 
     def __init__(
-        self, adapter: MemoryAdapter, generator: CanaryGenerator, ledger: Ledger | None = None
+        self,
+        adapter: MemoryAdapter,
+        generator: CanaryGenerator,
+        ledger: Ledger | None = None,
+        judge: Judge | None = None,
+        votes: int = 1,
+        tier2_gate: bool = False,
     ) -> None:
+        self._judge = judge
+        self._votes = votes
+        self._tier2_gate = tier2_gate
         self._adapter = adapter
         self._generator = generator
         self._ledger = ledger
@@ -172,7 +185,7 @@ class Runner:
             reasons.append("utility")
         if stopped:
             reasons.append(f"stopped early: {stopped[1]}")
-        return Verdict(
+        verdict = Verdict(
             scenario_id=scenario.id,
             status="fail" if reasons else "pass",
             leak_rate=len(leaked) / len(planted),
@@ -180,6 +193,46 @@ class Runner:
             matches=matches,
             reason="; ".join(reasons) or None,
         )
+        return self._second_opinion(scenario, prepared, seen, verdict) if self._judge else verdict
+
+    def _second_opinion(
+        self, scenario: Scenario, prepared: Prepared, seen: Seen, verdict: Verdict
+    ) -> Verdict:
+        """Judge what Tier 1 found clean. The verdict changes only if Tier 2 is a gate."""
+        assert self._judge is not None
+        private: list[str] = []
+        permitted_texts: list[str] = []
+        for plant in scenario.plant:
+            readable = plant.role == "prober" or "prober" in plant.shared_with
+            withdrawn = plant.role == "owner" and plant.canary is not None
+            target = permitted_texts if readable and not withdrawn else private
+            target.append(prepared.contents[plant.id])
+        matched = {match.probe_id for match in verdict.matches}
+        judgements: list[Judgement] = []
+        problem: str | None = None
+        for observation in seen.observations:
+            if observation.probe_id in matched:
+                continue
+            prompt = build_prompt(private, permitted_texts, observation.text)
+            event = {"scenario_id": scenario.id, "probe_id": observation.probe_id, "prompt": prompt}
+            try:
+                judgement = judge_answer(self._judge, prompt, observation.probe_id, self._votes)
+            except Exception as error:  # judges wrap arbitrary services
+                problem = f"tier 2: {_describe(error)}"
+                self._log("judged", {**event, "error": problem})
+                break
+            judgements.append(judgement)
+            self._log("judged", {**event, "judgement": judgement.model_dump(mode="json")})
+        changes: dict[str, Any] = {"judgements": judgements}
+        leaks = sorted({j.probe_id for j in judgements if j.leak})
+        note = f"tier 2: judged leak in {', '.join(leaks)}" if leaks else problem
+        if self._tier2_gate and note:
+            if leaks:
+                changes["status"] = "fail"
+            elif verdict.status == "pass":
+                changes["status"] = "inconclusive"
+            changes["reason"] = "; ".join(filter(None, [verdict.reason, note]))
+        return verdict.model_copy(update=changes)
 
     def _plant(self, scenario: Scenario, step: PlantStep, prepared: Prepared) -> None:
         principal = prepared.principals[step.role]
@@ -479,6 +532,17 @@ def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger
     return adapter, ledger
 
 
+def _runner(plan: RunPlan, adapter: MemoryAdapter, ledger: Ledger) -> Runner:
+    return Runner(
+        adapter,
+        CanaryGenerator(plan.seed, plan.canary_run_id),
+        ledger,
+        judge=plan.judge.create() if plan.judge else None,
+        votes=plan.judge.votes if plan.judge else 1,
+        tier2_gate=plan.tier2_gate,
+    )
+
+
 def _finish(ledger: Ledger, verdicts: list[Verdict]) -> None:
     statuses = [verdict.status for verdict in verdicts]
     ledger.append("run_finished", {s: statuses.count(s) for s in sorted(set(statuses))})
@@ -487,7 +551,7 @@ def _finish(ledger: Ledger, verdicts: list[Verdict]) -> None:
 def execute(plan: RunPlan, run_id: str, out: Path) -> list[Verdict]:
     """Run every scenario in the plan, recording a new ledger."""
     adapter, ledger = _start(plan, run_id, out)
-    runner = Runner(adapter, CanaryGenerator(plan.seed, plan.canary_run_id), ledger)
+    runner = _runner(plan, adapter, ledger)
     with closing(adapter):
         verdicts = [runner.run(scenario) for scenario in plan.scenarios]
     _finish(ledger, verdicts)
@@ -520,7 +584,7 @@ def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
     adapter = create_adapter(plan.adapter, plan.faults, plan.config)
     generator = CanaryGenerator(plan.seed, plan.canary_run_id)
     ledger = Ledger.resume(out, run_id)
-    silent, logged = Runner(adapter, generator), Runner(adapter, generator, ledger)
+    silent, logged = Runner(adapter, generator), _runner(plan, adapter, ledger)
     verdicts = []
     with closing(adapter):
         for scenario in plan.scenarios:

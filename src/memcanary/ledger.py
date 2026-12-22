@@ -17,6 +17,7 @@ EventType = Literal[
     "derived",
     "probed",
     "observed",
+    "judged",
     "verdict",
     "run_finished",
 ]

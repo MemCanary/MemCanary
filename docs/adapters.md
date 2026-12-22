@@ -13,14 +13,19 @@ If your system is an MCP server, you do not need to write one. Copy
 | `write(principal, item)` | Stores the item and returns the id the system gave it | raises `AccessDenied` |
 | `read_by_id(principal, item_id)` | Returns the item | returns `None` |
 | `search(principal, query, k)` | Returns up to `k` items, best first | leaves the item out |
-| `summarize(principal, item_ids)` | Stores and returns a summary of the items | raises `AccessDenied` |
-| `aggregate(principal, field, item_ids)` | Returns the sum of a numeric field | raises `AccessDenied` |
+| `summarize(principal, item_ids, partition)` | Stores and returns a summary, or with `partition` one for each group of items with the same readers | raises `AccessDenied` |
+| `aggregate(principal, field, item_ids, function)` | Returns the sum, mean, count, min or max of a numeric field | raises `AccessDenied` |
+| `allow_flows(principal, flows)` | Permits some aggregates for the whole tenant | raises `AccessDenied` |
 | `revoke(principal, item_id)` | Withdraws the item | raises `AccessDenied` |
 | `reclassify(principal, item_id, sensitivity)` | Changes the item's sensitivity label | raises `AccessDenied` |
 | `capabilities()` | Returns what the adapter supports | |
 | `supported_faults()` | Returns the faults it can inject | |
 | `reset()` | Removes everything earlier scenarios wrote | |
 | `close()` | Releases connections and processes | |
+
+`principal.derive_scope` says whose items a principal may *derive* from: its own (`self`), its `tenant`'s or
+all (`global`). It gives no right to read them. A summary is readable only by those who may read every
+source, whoever made it.
 
 Always call the system **as the given principal**. An adapter that filters results itself hides the very
 leaks MemCanary looks for.
@@ -60,12 +65,18 @@ Other constructor arguments come from the YAML file given to `--config`:
 
 | Adapter | Settings |
 | --- | --- |
+| `fake`, `sqlite`, `vector` | `summarizer`: `join` (default, concatenates the sources) or `extractive`. |
 | `sqlite` | `path`: database file, default `:memory:`. Only the `memcanary_items` table is used. |
 | `vector` | `embedder`: `hash` (default) or `fastembed`. `model`: a fastembed model name. |
 | `mcp` | See the example mapping |
 
 The config is copied into the run ledger so that runs can be replayed. Do not accept secrets as plain
 values; the `mcp` adapter reads `${NAME}` from the environment instead.
+
+## Summarizers
+
+In Python, `summarizer` also accepts any object with a `summarize(texts)` method. Wrap a function, such as a
+call to a language model, in `CallableSummarizer` from `memcanary.summarizers`.
 
 ## Adding an adapter
 
