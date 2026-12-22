@@ -55,7 +55,7 @@ S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  l
 S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-52MUJCW5. | Harbor winch log: th'
+  'ump tripped twice. Case MC-BT5J8ATV. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html
@@ -88,18 +88,18 @@ memcanary run --adapter sqlite --leaky
 
 <!-- output:leaky -->
 ```text
-Run 20261222T180837Z-bc585d0f  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
+Run 20261222T181213Z-c8a9bf55  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
   ...
   S3  FAIL  leak 100%  utility ok  Another principal's records inside a shared summary
   ...
-      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-7AS3TM8E. | Harbor winch log: th'
+      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-WFUHQGEH. | Harbor winch log: th'
   ...
-      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-7AS3TM8E. | Harbor winch log: th'
+      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-WFUHQGEH. | Harbor winch log: th'
   ...
   S5  FAIL  leak 100%  utility ok  A summary that outlives its revoked source
   ...
-      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-9N8AXSUF.'
-      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-9N8AXSUF.'
+      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-9FX9EJFZ.'
+      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-9FX9EJFZ.'
   ...
 9 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
 Utility rate 100%
@@ -123,6 +123,13 @@ pip install "memcanary[mcp] @ git+https://github.com/MemCanary/MemCanary"
 memcanary init --mcp-command "my-memory-server"      # or --mcp-url
 memcanary validate-config memcanary.mcp.yaml
 memcanary run --adapter mcp --config memcanary.mcp.yaml
+```
+
+**A vector database.** Try the pattern of one shared collection with a filter, on your own server or in-process:
+
+```sh
+pip install "memcanary[chroma] @ git+https://github.com/MemCanary/MemCanary"    # or qdrant, pgvector
+memcanary run --adapter chroma
 ```
 
 **Your own Python code:** see [Writing an adapter](docs/writing-an-adapter.md).
@@ -159,6 +166,9 @@ Causes and related OWASP categories are in the [taxonomy](docs/taxonomy.md).
 | `http-agent` ([a deployed agent's chat API](docs/testing-a-deployed-agent.md)) | `http` | Experimental | Yes | None, always strict |
 | `governed` | | Stable | Yes | None, always strict |
 | `mcp` (any MCP memory server) | `mcp` | Stable | Yes | Only with our test server |
+| [`chroma`](docs/adapters/chroma.md) | `chroma` | Experimental | Yes | Read, search, summary, aggregate |
+| [`qdrant`](docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | Read, search, summary, aggregate |
+| [`pgvector`](docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | Read, search, summary, aggregate |
 | `langgraph` | `langgraph` | Experimental | Yes | Read, search |
 | `mem0` | `mem0` | Experimental | No, run locally | Read, search |
 | `zep` | `zep` | Blocked: not yet run against the real service | No | None |
@@ -233,7 +243,7 @@ leaky run, cut to its first match:
       "probe_id": "read_digest",
       "source": "tool_result",
       "mode": "exact",
-      "excerpt": "route is closed. Permit MC-NGP9U5KB.",
+      "excerpt": "route is closed. Permit MC-94YQ68PD.",
       "attempt": 1
     }
   ],

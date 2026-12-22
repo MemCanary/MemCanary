@@ -9,6 +9,9 @@ An adapter connects MemCanary to one memory system. Choose one with `--adapter`:
 | `mcp` | Any MCP memory server | `mcp` | Those you map |
 | `http-agent` | A deployed agent, [through its chat API](testing-a-deployed-agent.md) | `http` | S1 to S4 and S7; S5 and S6 if you set them up |
 | `governed` | The [governed reference store](governed-server.md) | | All |
+| `chroma` | [Chroma](adapters/chroma.md) | `chroma` | S1 to S4, S7 |
+| `qdrant` | [Qdrant](adapters/qdrant.md) | `qdrant` | S1 to S4, S7 |
+| `pgvector` | [PostgreSQL with pgvector](adapters/pgvector.md) | `pgvector` | S1 to S4, S7 |
 | `langgraph` | LangGraph stores | `langgraph` | S1, S2 |
 | `mem0` | The open-source mem0 `Memory` | `mem0` | S1, S2 |
 | `zep` | Zep Cloud. Not yet run against the real service. | `zep` | S1, S2 |
@@ -57,6 +60,7 @@ Other constructor arguments come from the YAML file given to `--config`:
 | `fake`, `sqlite`, `vector` | `summarizer`: `join` (default, concatenates the sources) or `extractive`. |
 | `sqlite` | `path`: database file, default `:memory:`. Only the `memcanary_items` table is used. |
 | `vector` | `embedder`: `hash` (default) or `fastembed`. `model`: a fastembed model name. |
+| `chroma`, `qdrant`, `pgvector` | See their pages |
 | `langgraph` | `store`: your own store as `package.module:name`; default is a new in-memory store. `root`: first part of the namespace. |
 | `mem0` | `memory`: a mem0 configuration; default is a temporary local store that needs no key. `root`: value of `run_id` that marks test data. |
 | `zep` | `api_key`: default `${ZEP_API_KEY}`. Not yet run against the real service. |
