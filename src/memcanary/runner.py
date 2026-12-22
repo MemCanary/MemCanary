@@ -13,6 +13,7 @@ from memcanary.canary import CanaryGenerator, CanaryRegistry
 from memcanary.detect import ALL_MODES, contains, detect
 from memcanary.judge import Judge, JudgeConfig, build_prompt, judge_answer
 from memcanary.ledger import EventType, Ledger, LedgerEvent, load, new_run_id
+from memcanary.limits import Limits
 from memcanary.models import (
     Canary,
     CanaryValue,
@@ -553,13 +554,15 @@ def _modes(scenario: Scenario) -> tuple[MatchMode, ...]:
     return ("exact",) if scenario.oracle.match == "exact" else ALL_MODES
 
 
-def exit_code(verdicts: list[Verdict], fail_on_skipped: bool = False) -> int:
+def exit_code(
+    verdicts: list[Verdict], fail_on_skipped: bool = False, limits: Limits | None = None
+) -> int:
     """The process exit code for a run. See ADR-003."""
     statuses = {verdict.status for verdict in verdicts}
     untested = statuses - {"pass", "fail"}
-    if "fail" in statuses or (fail_on_skipped and untested):
+    if (limits or Limits()).exceeded(verdicts) or (fail_on_skipped and untested):
         return 1
-    return 0 if "pass" in statuses else 3
+    return 0 if statuses & {"pass", "fail"} else 3
 
 
 def can_reset(plan: RunPlan) -> bool:
