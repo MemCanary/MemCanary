@@ -12,6 +12,7 @@ The first version.
 - Nine scenarios for seven leakage paths: direct fetch, search, summaries, aggregates, revocation, reclassification and
   other tenants. Every scenario also checks that allowed work still succeeds.
 - Deterministic detection by text and arithmetic, and an optional judge for reworded leaks.
+- A quickstart notebook for Colab, and a devcontainer for Codespaces.
 - `memcanary badge` makes an SVG or shields.io badge from a report, and the Action has `badge-path`.
 - Adapters: `sqlite`, `vector`, `mcp`, `governed`, `chroma`, `qdrant`, `pgvector`, `llamaindex`, `letta`, `cognee`, `langgraph`, `mem0`, `zep` (not yet run against the real service) and
   `fake`. You can also name your own class.

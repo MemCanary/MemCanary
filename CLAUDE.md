@@ -103,7 +103,8 @@ src/memcanary/
   settings.py        # ${ENV} expansion and dotted paths for config files
 action.yml           # GitHub Action; self-test.yml runs it
 integrations/        # promptfoo and PyRIT, experimental
-examples/            # example adapter configs and an example agent
+examples/            # example adapter configs, an example agent and a notebook (commit it without outputs)
+.devcontainer/       # for Codespaces
 scenarios/           # scenario YAML (data, not code)
 schemas/             # exported JSON Schemas for scenarios and reports
 scripts/             # maintenance scripts; those with --check are tested by test_generated_files.py
