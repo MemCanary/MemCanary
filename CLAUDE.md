@@ -32,6 +32,8 @@ MCP tests are skipped unless the extra is installed: `uv sync --extra mcp`. New 
 
 After an approved schema change, run `uv run python scripts/export_schema.py`.
 
+`PROGRESS.md` tracks the current build. Record scenario schema changes in `docs/schema-changelog.md`.
+
 ## Invariants
 
 - Nothing untested is a `pass`. Statuses and exit codes are defined in ADR-003.
