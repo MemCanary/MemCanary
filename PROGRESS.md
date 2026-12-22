@@ -55,12 +55,12 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase G: Sprint 7, vendor adapters and importer (`sprint-7`)
 
-- [ ] G1 LangGraph
-- [ ] G2 mem0
-- [ ] G3 Zep
-- [ ] G4 Async settle
-- [ ] G5 Importer
-- [ ] G6 Vendor results stay out of docs
+- [x] G1 LangGraph
+- [x] G2 mem0
+- [x] G3 Zep
+- [x] G4 Async settle
+- [x] G5 Importer
+- [x] G6 Vendor results stay out of docs
 
 ## Phase H: Sprint 8, docs and release prep (`sprint-8`)
 
