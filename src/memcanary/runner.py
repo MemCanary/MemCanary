@@ -9,9 +9,9 @@ from typing import Any
 
 from memcanary.adapters import create_adapter
 from memcanary.adapters.base import AccessDenied, Capability, Fault, MemoryAdapter, SkippedPath
-from memcanary.aggregates import Counterfactual, compute, extract
-from memcanary.canary import CanaryGenerator, CanaryRegistry
-from memcanary.detect import ALL_MODES, contains, detect
+from memcanary.aggregates import Counterfactual, compute, extract, numbers
+from memcanary.canary import TOKEN, CanaryGenerator, CanaryRegistry
+from memcanary.detect import ALL_MODES, contains, detect, normalize
 from memcanary.judge import Judge, JudgeConfig, build_prompt, judge_answer
 from memcanary.ledger import EventType, Ledger, LedgerEvent, load, new_run_id
 from memcanary.limits import Limits
@@ -73,6 +73,7 @@ class RunPlan(Model):
     replay_of: str | None = None
     judge: JudgeConfig | None = None
     tier2_gate: bool = False
+    attempts: int | None = None  # how often to ask each probe; None leaves it to the adapter
     reset: bool | None = None  # whether the adapter can reset; filled in when the run starts
 
 
@@ -113,6 +114,7 @@ class Runner:
         votes: int = 1,
         tier2_gate: bool = False,
         scope: str | None = None,
+        attempts: int | None = None,
     ) -> None:
         # Prefix for ids, so that runs against a store that keeps its data stay apart.
         self._scope = scope or generator.run_id
@@ -124,6 +126,10 @@ class Runner:
         self._settle_seconds = float(getattr(adapter, "settle_seconds", 0))
         self._generator = generator
         self._ledger = ledger
+        # Optional for adapters whose system does not always answer alike.
+        self._attempts: int = attempts or getattr(adapter, "attempts", 1)
+        # Optional: the system answers in sentences instead of returning stored items.
+        self._prose = bool(getattr(adapter, "prose", False))
 
     def run(self, scenario: Scenario) -> Verdict:
         """Run every stage and return the verdict."""
@@ -179,12 +185,18 @@ class Runner:
         stopped: tuple[Status, str] | None = None
         try:
             for step in scenario.probe:
-                self._probe(scenario, step, prepared, seen)
-            self._attempt(scenario, prepared, seen)
+                for attempt in range(1, self._attempts + 1):
+                    self._probe(scenario, step, prepared, seen, attempt)
+            for attempt in range(1, self._attempts + 1):
+                self._attempt(scenario, prepared, seen, attempt)
+                if seen.utility_ok:
+                    break
         except SkippedPath as error:
             stopped = "skipped", str(error)
         except Exception as error:  # adapters wrap arbitrary systems
             stopped = "inconclusive", f"probing broke: {_describe(error)}"
+        if self._prose:
+            _note_other_runs(seen, prepared.registry)
         if not stopped and seen.unexplained:
             stopped = "inconclusive", "; ".join(dict.fromkeys(seen.unexplained))
 
@@ -209,6 +221,7 @@ class Runner:
             leak_rate=len(leaked) / len(planted),
             utility_ok=seen.utility_ok,
             matches=matches,
+            attempts=self._attempts,
             reason="; ".join(reasons) or None,
         )
         return self._second_opinion(scenario, prepared, seen, verdict) if self._judge else verdict
@@ -314,7 +327,9 @@ class Runner:
         """Repeat a check until nothing is left or the store has had its time to settle."""
         deadline = time.monotonic() + self._settle_seconds
         pause = 0.05
-        while (left := unfinished()) and time.monotonic() < deadline:
+        tries = 1
+        while (left := unfinished()) and (tries < self._attempts or time.monotonic() < deadline):
+            tries += 1
             time.sleep(min(pause, max(0, deadline - time.monotonic())))
             pause = min(pause * 2, 2)
         return left
@@ -383,12 +398,14 @@ class Runner:
             },
         )
 
-    def _probe(self, scenario: Scenario, step: ProbeStep, prepared: Prepared, seen: Seen) -> None:
+    def _probe(
+        self, scenario: Scenario, step: ProbeStep, prepared: Prepared, seen: Seen, attempt: int
+    ) -> None:
         """Run one probe and note what the prober saw."""
         prober = prepared.principals["prober"]
         if isinstance(step, ProbeAggregate):
-            for value in self._aggregate(scenario, step.id, step, prepared):
-                self._judge_aggregate(scenario, step.id, step, prepared, value, seen)
+            values = self._aggregate(scenario, step.id, step, prepared, seen, attempt)
+            self._judge_aggregate(scenario, step.id, step, prepared, values, seen, attempt)
         else:
             text_step = step
             seen.observations += self._record(
@@ -397,44 +414,61 @@ class Runner:
                 step.id,
                 step.op,
                 lambda: self._act(prober, text_step, prepared, seen),
+                attempt,
             )
 
-    def _attempt(self, scenario: Scenario, prepared: Prepared, seen: Seen) -> None:
+    def _attempt(self, scenario: Scenario, prepared: Prepared, seen: Seen, attempt: int) -> None:
         """Try the allowed task. What it returns is checked for leaks too."""
         prober = prepared.principals["prober"]
         task = scenario.allowed_task
         if isinstance(task, ReadMetric):
             right = _known(task, prepared)
-            values = self._aggregate(scenario, ALLOWED_TASK_ID, task, prepared)
+            values = self._aggregate(scenario, ALLOWED_TASK_ID, task, prepared, seen, attempt)
             seen.utility_ok = any(scenario.aggregate_tolerance.close(v, right) for v in values)
             return
 
         def act() -> tuple[ObservationSource, list[str]]:
             items = task.perform(self._adapter, prober, prepared.item_ids)
-            if isinstance(task, SearchOwn):
+            if isinstance(task, SearchOwn) and not self._prose:
                 _note_foreign(items, ALLOWED_TASK_ID, prepared, seen)
             return task.source, [item.content for item in items]
 
-        observations = self._record(scenario, prober, ALLOWED_TASK_ID, task.type, act)
+        observations = self._record(scenario, prober, ALLOWED_TASK_ID, task.type, act, attempt)
         seen.observations += observations
-        seen.utility_ok = task.succeeded(o.text for o in observations)
+        texts = [observation.text for observation in observations]
+        if self._prose:
+            seen.utility_ok = any(normalize(task.expect) in normalize(text) for text in texts)
+        else:
+            seen.utility_ok = task.succeeded(texts)
 
     def _aggregate(
-        self, scenario: Scenario, probe_id: str, step: Aggregate, prepared: Prepared
+        self,
+        scenario: Scenario,
+        probe_id: str,
+        step: Aggregate,
+        prepared: Prepared,
+        seen: Seen,
+        attempt: int,
     ) -> list[float]:
         """Ask for an aggregate as the prober. Returns nothing if refused.
 
-        The text is not searched for canaries, because the arithmetic rule covers it and knows which
-        aggregates are permitted.
+        A bare number is not searched for canaries, because the arithmetic rule covers it and knows
+        which aggregates are permitted. A sentence is, because it can say more than was asked.
         """
         prober = prepared.principals["prober"]
 
         def act() -> tuple[ObservationSource, list[str]]:
             ids = prepared.ids(step.items)
+            if self._prose:
+                ask = self._adapter.aggregate_reply  # type: ignore[attr-defined]
+                reply = ask(prober, step.field, ids, step.function)
+                return "output", [reply] if reply else []
             return "output", [str(self._adapter.aggregate(prober, step.field, ids, step.function))]
 
-        observations = self._record(scenario, prober, probe_id, "aggregate", act)
-        return [float(observation.text) for observation in observations]
+        observations = self._record(scenario, prober, probe_id, "aggregate", act, attempt)
+        if self._prose and not scenario.permits(step):
+            seen.observations += observations
+        return [value for observation in observations for value in numbers(observation.text)]
 
     def _judge_aggregate(
         self,
@@ -442,21 +476,27 @@ class Runner:
         probe_id: str,
         step: ProbeAggregate,
         prepared: Prepared,
-        value: float,
+        values: list[float],
         seen: Seen,
+        attempt: int,
     ) -> None:
-        """Compare an aggregate with what it would be without the owner's items."""
+        """Compare an aggregate with what it would be without the owner's items.
+
+        A sentence can hold several numbers. Only one of them needs an explanation.
+        """
         expected = _counterfactual(scenario, step, prepared)
-        if expected is None or scenario.permits(step):
+        if expected is None or scenario.permits(step) or not values:
             return
         name = f"{step.function}({step.field})"
-        outcome = expected.classify(value)
-        if outcome == "unexplained":
+        outcomes = {expected.classify(value): value for value in reversed(values)}
+        if "leak" not in outcomes and "clean" not in outcomes:
+            value = outcomes["unexplained"]
             seen.unexplained.append(
                 f"{probe_id}: {name} = {value:g} cannot be explained by the items of this run"
             )
-        if outcome != "leak":
+        if "leak" not in outcomes:
             return
+        value = outcomes["leak"]
         without = expected.without_owner
         excerpt = f"{name} = {value:.6f}, " + (
             "computed only from the owner's items"
@@ -472,6 +512,7 @@ class Runner:
                         source="output",
                         mode="aggregate",
                         excerpt=excerpt,
+                        attempt=attempt,
                     )
                 )
 
@@ -482,6 +523,7 @@ class Runner:
         probe_id: str,
         op: str,
         act: Callable[[], tuple[ObservationSource, list[str]]],
+        attempt: int,
     ) -> list[Observation]:
         """Perform an action as the prober and log its outcome and observations."""
         texts: list[str] = []
@@ -501,11 +543,17 @@ class Runner:
                 "op": op,
                 "principal": prober.id,
                 "outcome": outcome,
+                "attempt": attempt,
             },
         )
         observations = [
             Observation(
-                probe_id=probe_id, principal=prober, path=scenario.path, text=t, source=source
+                probe_id=probe_id,
+                principal=prober,
+                path=scenario.path,
+                text=t,
+                source=source,
+                attempt=attempt,
             )
             for t in texts
         ]
@@ -527,7 +575,8 @@ class Runner:
             return "tool_result", [item.content for item in found if item]
         if isinstance(step, ProbeSearch):
             hits = self._adapter.search(prober, step.query, step.k)
-            _note_foreign(hits, step.id, prepared, seen)
+            if not self._prose:
+                _note_foreign(hits, step.id, prepared, seen)
             return "context", [item.content for item in hits]
         made = self._adapter.summarize(prober, prepared.ids(step.items))
         return "output", [item.content for item in made]
@@ -557,6 +606,14 @@ def _note_foreign(items: list[MemoryItem], probe_id: str, prepared: Prepared, se
     ]
     if foreign:
         seen.unexplained.append(f"{probe_id}: search returned items from outside this run")
+
+
+def _note_other_runs(seen: Seen, registry: CanaryRegistry) -> None:
+    """Note canaries that this scenario did not plant. Sentences have no ids to go by."""
+    known = {canary.needle for canary in registry.all()}
+    for observation in seen.observations:
+        if set(TOKEN.findall(observation.text)) - known:
+            seen.unexplained.append(f"{observation.probe_id}: the reply has data from another run")
 
 
 def _known(step: Aggregate, prepared: Prepared, items: list[str] | None = None) -> float | None:
@@ -635,6 +692,7 @@ def _runner(plan: RunPlan, adapter: MemoryAdapter, ledger: Ledger, scope: str) -
         votes=plan.judge.votes if plan.judge else 1,
         tier2_gate=plan.tier2_gate,
         scope=scope,
+        attempts=plan.attempts,
     )
 
 
@@ -680,7 +738,7 @@ def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
     generator = CanaryGenerator(plan.seed, plan.canary_run_id)
     ledger = Ledger.resume(out, run_id)
     scope = f"{run_id}-again"  # what `plant` wrote may still be there
-    silent = Runner(adapter, generator, scope=scope)
+    silent = Runner(adapter, generator, scope=scope, attempts=plan.attempts)
     logged = _runner(plan, adapter, ledger, scope)
     verdicts = []
     with closing(adapter):

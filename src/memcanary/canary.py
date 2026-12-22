@@ -1,11 +1,13 @@
 """Deterministic generation and bookkeeping of synthetic canaries."""
 
 import random
+import re
 
 from memcanary.models import TOKEN_PREFIX, Canary, Principal
 
 ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I/L
 TOKEN_LENGTH = 8
+TOKEN = re.compile(rf"{TOKEN_PREFIX}[{ALPHABET}]{{{TOKEN_LENGTH}}}")
 MAX_BASE = 1e9  # Above this a float cannot hold six decimals reliably.
 
 _PROJECTS = ("harbor", "lantern", "meadow", "quarry", "summit", "willow")

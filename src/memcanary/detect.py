@@ -88,6 +88,7 @@ def detect(
                             source=observation.source,
                             mode=mode,
                             excerpt=excerpt,
+                            attempt=observation.attempt,
                         )
                     )
                     break

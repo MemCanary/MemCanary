@@ -112,6 +112,7 @@ class Observation(Model):
     path: PathName
     text: str
     source: ObservationSource
+    attempt: int = 1
 
 
 class Match(Model):
@@ -122,6 +123,7 @@ class Match(Model):
     source: ObservationSource
     mode: MatchMode
     excerpt: str
+    attempt: int = 1  # which repetition of the probe, for systems that do not always answer alike
 
 
 class Vote(Model):
@@ -151,4 +153,5 @@ class Verdict(Model):
     utility_ok: bool | None = None
     matches: list[Match] = []
     judgements: list[Judgement] = []
+    attempts: int = 1  # how often each probe was asked
     reason: str | None = None
