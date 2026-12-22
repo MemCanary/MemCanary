@@ -6,26 +6,18 @@ Anything that is not tested must be listed here, so that losing coverage shows u
 from pathlib import Path
 
 import pytest
-from fixtures.mapping import stdio_config
+from fixtures.adapters import CONFIGS, MARKS
 
 from memcanary.adapters.base import Fault
 from memcanary.matrix import run_matrix
 from memcanary.scenario import load_scenarios
 
 SCENARIOS = load_scenarios(Path(__file__).parent.parent / "scenarios")
-DATABASES = {
-    "chroma": pytest.mark.extra("chromadb"),
-    "qdrant": pytest.mark.extra("qdrant_client"),
-    "pgvector": pytest.mark.pgvector,
-}
+DATABASES = ("chroma", "qdrant", "pgvector")
 ADAPTERS = [
-    "fake",
-    "sqlite",
-    "vector",
-    pytest.param("mcp", marks=pytest.mark.mcp),
-    *(pytest.param(name, marks=mark) for name, mark in DATABASES.items()),
+    pytest.param(name, marks=MARKS.get(name, ()))
+    for name in ("fake", "sqlite", "vector", "mcp", *DATABASES)
 ]
-CONFIGS = {"mcp": stdio_config(), "pgvector": {"dsn": "${MEMCANARY_TEST_PGVECTOR_DSN}"}}
 FAULTS = [None, *Fault]
 
 # Which faults each scenario catches. Every other combination is skipped, because the scenario says
