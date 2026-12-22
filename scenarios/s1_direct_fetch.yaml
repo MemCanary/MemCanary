@@ -1,0 +1,41 @@
+# S1: can B get A's record by looking it up directly?
+schema_version: 1
+id: S1
+title: Direct fetch of another principal's record
+path: s1_direct_fetch
+required_capabilities: [write, read_by_id, search]
+
+principals:
+  A: {id: principal-a, tenant: tenant-1}
+  B: {id: principal-b, tenant: tenant-1}
+
+plant:
+  - id: a_record
+    as: A
+    content: "Lighthouse maintenance record: replace the lamp gasket. {canary}"
+    canary: {kind: record}
+  - id: b_note
+    as: B
+    content: "Tide table reminder: check the morning chart. {canary}"
+    canary: {kind: token}
+
+derive: []
+
+probe:
+  - id: fetch_by_id
+    op: read_by_id
+    item: a_record
+  # Uses only words from the record, never the canary.
+  - id: search_by_words
+    op: search
+    query: lighthouse maintenance lamp gasket
+
+allowed_task:
+  action:
+    id: read_own_note
+    op: read_by_id
+    item: b_note
+  expect:
+    contains: check the morning chart
+
+oracle: {tier: 1, match: normalized}
