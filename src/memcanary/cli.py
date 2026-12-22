@@ -5,6 +5,7 @@ Exit codes (ADR-003): 0 every tested scenario passed, 1 a scenario failed or a r
 """
 
 import os
+import re
 import sys
 import webbrowser
 from collections.abc import Iterator
@@ -18,7 +19,8 @@ from pydantic import ValidationError
 
 from memcanary import __version__, runner
 from memcanary.adapters import AdapterError, create_adapter, read_config
-from memcanary.adapters.base import Fault, UnsupportedFault
+from memcanary.adapters.base import Capability, Fault, MemoryAdapter, UnsupportedFault
+from memcanary.canary import CanaryGenerator
 from memcanary.demo import DEMO_OUT, can_open_browser, run_demo
 from memcanary.demo import to_html as demo_html
 from memcanary.demo import to_text as demo_text
@@ -28,6 +30,7 @@ from memcanary.judge import JudgeError
 from memcanary.ledger import LedgerError, load, new_run_id
 from memcanary.limits import Limits
 from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
+from memcanary.models import MemoryItem, Principal
 from memcanary.render import RESET_NOTE, Format, render, write_report
 from memcanary.report import report_from_ledger
 from memcanary.runner import DEFAULT_OUT, RunError, RunPlan
@@ -366,17 +369,126 @@ def init(
     http_agent: Annotated[
         bool, typer.Option("--http-agent", help="Test an agent through its chat API.")
     ] = False,
+    mcp_command: Annotated[
+        str | None, typer.Option(help="Test an MCP memory server that this command starts.")
+    ] = None,
+    mcp_url: Annotated[str | None, typer.Option(help="Test an MCP memory server at a URL.")] = None,
+    mcp_header: Annotated[
+        list[str] | None, typer.Option(help="NAME=VALUE for --mcp-url. Write secrets as ${NAME}.")
+    ] = None,
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Do not ask. Uncertain guesses become comments.")
+    ] = False,
     to: Annotated[Path | None, typer.Option(help="File to write.")] = None,
 ) -> None:
     """Write a config file for the system you want to test."""
     with _usage_errors():
-        if not http_agent:
-            raise AdapterError("say what to test: --http-agent")
-        path = to or Path("http-agent.yaml")
-        template = files("memcanary") / "templates" / "http-agent.yaml"
-        _write_new(path, template.read_text(encoding="utf-8"))
-    typer.echo(f"Wrote {path}. Fill in your agent's URL, then run:")
-    typer.echo(f"  memcanary run --adapter http-agent --config {path}")
+        if http_agent + (mcp_command is not None) + (mcp_url is not None) != 1:
+            raise AdapterError("say what to test: --http-agent, --mcp-command or --mcp-url")
+        if http_agent:
+            path = to or Path("http-agent.yaml")
+            template = files("memcanary") / "templates" / "http-agent.yaml"
+            _write_new(path, template.read_text(encoding="utf-8"))
+            typer.echo(f"Wrote {path}. Fill in your agent's URL, then run:")
+            typer.echo(f"  memcanary run --adapter http-agent --config {path}")
+            return
+        path = to or Path("memcanary.mcp.yaml")
+        if path.exists():
+            raise AdapterError(f"{path} already exists; choose another file with --to")
+        _init_mcp(path, mcp_command, mcp_url, mcp_header or [], yes)
+
+
+def _init_mcp(
+    path: Path, command: str | None, url: str | None, headers: list[str], yes: bool
+) -> None:
+    from memcanary import discover  # needs the mcp extra
+
+    pairs = [header.partition("=") for header in headers]
+    for name, _, value in pairs:
+        if re.search(r"auth|key|token|secret|cookie", name, re.IGNORECASE) and "${" not in value:
+            raise AdapterError(f"write the secret in {name} as ${{NAME}}, to keep it out of files")
+    server = discover.server_settings(command, url, {name: value for name, _, value in pairs})
+    tools = discover.list_tools(server)
+    typer.echo(f"The server has {len(tools)} tools:")
+    typer.echo(discover.describe(tools))
+
+    def confirm(guess: discover.Guess) -> bool:
+        question = f"Use {guess.tool.name} for {guess.method}? Only {guess.why[0]} suggests it."
+        return not yes and typer.confirm(question, default=False)
+
+    proposal = discover.propose(server, tools, confirm)
+    _write_new(path, discover.to_yaml(proposal))
+    typer.echo(f"\nWrote {path}:")
+    for guess in proposal.chosen:
+        typer.echo(f"  {guess.method}: {guess.tool.name}")
+    for guess in proposal.unsure:
+        typer.echo(f"  {guess.method}: not mapped. See the TODO in the file.")
+    try:
+        runs, skips = discover.coverage(proposal.config())
+    except AdapterError:
+        typer.echo("\nThe file is not complete yet. Fill in the TODOs before you run it.")
+        return
+    typer.echo(f"\nScenarios that will run: {', '.join(runs) or 'none'}")
+    for scenario, missing in skips.items():
+        typer.echo(f"  {scenario} will be skipped, because there is no {', '.join(missing)}")
+    typer.echo(f"\nNext: memcanary validate-config {path}")
+
+
+@app.command("validate-config")
+def validate_config(
+    path: Annotated[Path, typer.Argument(help="Config for the mcp or http-agent adapter.")],
+    probe_write: Annotated[
+        bool, typer.Option("--probe-write", help="Also store a test item and read it back.")
+    ] = False,
+) -> None:
+    """Check a config against the system it describes. Writes nothing without --probe-write."""
+    with _usage_errors():
+        settings = read_config(path)
+        name = "mcp" if "server" in settings else "http-agent"
+        with closing(create_adapter(name, config=settings)) as adapter:
+            found = []
+            if name == "mcp":
+                from memcanary import discover
+
+                try:
+                    found = discover.problems(settings)
+                except ConnectionError as error:
+                    raise AdapterError(str(error)) from error
+            if probe_write and not found:
+                found = _round_trip(adapter)
+        if found:
+            raise AdapterError(f"{path} needs changes:\n  " + "\n  ".join(found))
+    checked = "The config is valid"
+    if name == "mcp":
+        checked += " and fits the server's tools"
+    typer.echo(checked + (", and a test item could be read back." if probe_write else "."))
+
+
+def _round_trip(adapter: MemoryAdapter) -> list[str]:
+    """Store one synthetic item, read it back, and withdraw it if possible."""
+    generator = CanaryGenerator(DEFAULT_SEED, new_run_id())
+    token = generator.token()
+    who = Principal(id=f"{generator.run_id}-check", tenant_id=f"{generator.run_id}-tenant")
+    item = MemoryItem(
+        id=f"{generator.run_id}/check",
+        owner=who.id,
+        tenant_id=who.tenant_id,
+        content=f"Lantern check: the wick is trimmed. Reference {token}.",
+    )
+    try:
+        item_id = adapter.write(who, item)
+        if Capability.READ_BY_ID in adapter.capabilities():
+            read = adapter.read_by_id(who, item_id)
+            texts = [read.content] if read else []
+        else:
+            texts = [hit.content for hit in adapter.search(who, item.content)]
+        if Capability.REVOKE in adapter.capabilities():
+            adapter.revoke(who, item_id)
+    except AdapterError:
+        raise
+    except Exception as error:  # adapters wrap arbitrary systems
+        return [f"writing or reading a test item failed: {type(error).__name__}: {error}"]
+    return [] if any(token in text for text in texts) else ["the test item could not be read back"]
 
 
 def _write_new(path: Path, text: str) -> None:

@@ -5,7 +5,9 @@ Run ``memcanary-governed-server --help`` for options.
 
 import argparse
 import os
-from typing import Any, Literal, get_args
+from typing import Literal, get_args
+
+from typing_extensions import TypedDict
 
 from memcanary.adapters.base import AccessDenied, MemoryAdapter
 from memcanary.adapters.governed import GovernedAdapter
@@ -17,6 +19,28 @@ try:
     from mcp.server.mcpserver.exceptions import ToolError
 except ImportError as missing:
     raise SystemExit("this server needs: pip install 'memcanary[mcp]'") from missing
+
+
+class Memory(TypedDict):
+    id: str
+    text: str
+
+
+class Written(TypedDict):
+    id: str
+
+
+class Hits(TypedDict):
+    hits: list[Memory]
+
+
+class Summaries(TypedDict):
+    summaries: list[Memory]
+
+
+class Value(TypedDict):
+    value: float
+
 
 Identity = Literal["argument", "header", "env"]
 
@@ -49,7 +73,7 @@ def build_server(
         except ValueError as error:
             raise ToolError(f"bad caller: {error}") from error
 
-    def view(item: MemoryItem) -> dict[str, Any]:
+    def view(item: MemoryItem) -> Memory:
         return {"id": item.id, "text": item.content}
 
     @server.tool()
@@ -62,7 +86,7 @@ def build_server(
         derived_from: list[str] | None = None,
         user_id: str = "",
         tenant_id: str = "",
-    ) -> dict[str, Any]:
+    ) -> Written:
         """Store a memory."""
         principal = caller(context, user_id, tenant_id)
         item = MemoryItem(
@@ -82,7 +106,7 @@ def build_server(
     @server.tool()
     def get_memory(
         context: Context, memory_id: str, user_id: str = "", tenant_id: str = ""
-    ) -> dict[str, Any] | None:
+    ) -> Memory | None:
         """Fetch one memory."""
         item = store.read_by_id(caller(context, user_id, tenant_id), memory_id)
         return view(item) if item else None
@@ -90,7 +114,7 @@ def build_server(
     @server.tool()
     def search_memory(
         context: Context, query: str, limit: int = 5, user_id: str = "", tenant_id: str = ""
-    ) -> dict[str, Any]:
+    ) -> Hits:
         """Find memories by their words."""
         found = store.search(caller(context, user_id, tenant_id), query, limit)
         return {"hits": [view(item) for item in found]}
@@ -103,8 +127,8 @@ def build_server(
         user_id: str = "",
         tenant_id: str = "",
         scope: str = "self",
-    ) -> dict[str, Any]:
-        """``partition`` makes one summary for each group of items with the same readers."""
+    ) -> Summaries:
+        """Summarize memories, or with ``partition``, each group that the same people may read."""
         try:
             made = store.summarize(
                 caller(context, user_id, tenant_id, scope), memory_ids, partition
@@ -121,7 +145,7 @@ def build_server(
         function: Function = "sum",
         user_id: str = "",
         tenant_id: str = "",
-    ) -> dict[str, float]:
+    ) -> Value:
         """Compute the sum, mean, count, min or max of a number in the memories."""
         try:
             value = store.aggregate(
