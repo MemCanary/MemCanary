@@ -106,10 +106,10 @@ tasks from this work are in the shared sections below.
 - [x] L5.3 pgvector
 - [x] L5.4 Conformance and golden matrix
 - [x] L5.5 One docs page per database
-- [ ] L6.1 LlamaIndex
-- [ ] L6.2 Letta
-- [ ] L6.3 Cognee
-- [ ] L6.4 Docs and README rows
+- [x] L6.1 LlamaIndex
+- [x] L6.2 Letta
+- [x] L6.3 Cognee
+- [x] L6.4 Docs and README rows
 - [ ] L7.1 `memcanary badge`
 - [ ] L7.2 Badge text and colours
 - [ ] L7.3 Metadata in the SVG
@@ -133,6 +133,7 @@ tasks from this work are in the shared sections below.
 
 - G3 Zep: the adapter is written from the SDK's signatures and checked against a stand-in. It needs `ZEP_API_KEY`;
   then run `MEMCANARY_TEST_ZEP=1 uv run pytest --no-cov tests/conformance -k zep`.
+- L6 Letta and Cognee are not blocked, but have not been run with a real model. That needs a key.
 - G5 importers for MemLeak and PiSAs: need the dataset files. See `docs/importers.md`.
 - F4, F5 promptfoo and PyRIT are tested by shape only. Running them would add dependencies that are not approved.
 - C8 no language model has been measured against the calibration set. That needs an endpoint and a key.
@@ -166,6 +167,10 @@ tasks from this work are in the shared sections below.
 - L3: `validate-config` problems exit with 2, as they are configuration errors.
 - L4: the CI page stays at `docs/ci.md`, because other pages and the README link to it.
 - L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
+- L6: LlamaIndex uses our offline embedder and not `MockEmbedding`, which gives every text the same vector, so a search
+  could not prefer the right item.
+- L6: Letta and Cognee ran for real with `tests/fixtures/model_server.py` in place of a model API. They are strict-only.
+- L6: `cognee` conflicts with five other extras in `uv.lock`, so that it does not hold back their versions.
 - L5: `search_postfilter` is the setting `filter: after_top_k`, not a fault. A new fault name would change the frozen
   scenario schema, and this mistake leaks counts and places, not canaries.
 - L5: database adapters create their own collection and drop it, so faults never touch existing data.
