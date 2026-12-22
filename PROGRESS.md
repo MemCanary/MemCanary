@@ -195,8 +195,10 @@ In this order:
 - [x] Merge the PRs in number order: #1, #2, #3, #4, #5, #6, #7, #8. Each is based on the one before it, so check that
       GitHub has retargeted the next PR to `main` before merging it.
 - [x] Merge the launch PRs in number order, #9 to #18, with the same check. Done on 2026-12-22.
-- [ ] Decide whether to delete the merged branches, `launch-1-demo` to `launch-10-hardening`.
+- [x] Decide whether to delete the merged branches. Deleted, with the `sprint-*` branches, on 2026-12-22.
 - [ ] Make the repository public. Badges, `pip install` from GitHub and the Action only work for others after that.
+- [ ] After that, switch the property tests in `.github/workflows/nightly.yml` back from weekly (Sunday) to nightly:
+      `cron: "17 3 * * *"`. They run weekly while the repository is private, to save Actions minutes.
 - [ ] After that, open the Colab and Codespaces links in the README once. They need a public repository.
 - [ ] Configure a trusted publisher on PyPI for `release.yml`, then push the tag `v0.1.0`. Set the date in
       `CHANGELOG.md` first.
