@@ -29,6 +29,8 @@ inputs:
     default: "false"
   junit-path:
     description: Where to write a JUnit XML report.
+  badge-path:
+    description: Where to write an SVG badge with the result.
 
 outputs:
   exit-code:
@@ -69,6 +71,7 @@ runs:
         LEAKY: ${{ inputs.leaky }}
         SARIF: ${{ inputs.sarif }}
         JUNIT_PATH: ${{ inputs.junit-path }}
+        BADGE_PATH: ${{ inputs.badge-path }}
       run: |
         args=(--adapter "$ADAPTER" --max-leak "$MAX_LEAK" --format md --out "$RUNNER_TEMP/memcanary")
         if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
@@ -80,9 +83,13 @@ runs:
           echo "sarif-file=$RUNNER_TEMP/memcanary.sarif" >> "$GITHUB_OUTPUT"
         fi
         if [ -n "$JUNIT_PATH" ]; then args+=(--save "junit=$JUNIT_PATH"); fi
+        if [ -n "$BADGE_PATH" ]; then args+=(--save "json=$RUNNER_TEMP/memcanary.json"); fi
         code=0
         memcanary run "${args[@]}" > "$RUNNER_TEMP/memcanary.md" || code=$?
         cat "$RUNNER_TEMP/memcanary.md"
         cat "$RUNNER_TEMP/memcanary.md" >> "$GITHUB_STEP_SUMMARY"
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ -n "$BADGE_PATH" ] && [ -f "$RUNNER_TEMP/memcanary.json" ]; then
+          memcanary badge "$RUNNER_TEMP/memcanary.json" --out "$BADGE_PATH"
+        fi
         exit "$code"
