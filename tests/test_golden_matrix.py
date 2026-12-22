@@ -13,8 +13,19 @@ from memcanary.matrix import run_matrix
 from memcanary.scenario import load_scenarios
 
 SCENARIOS = load_scenarios(Path(__file__).parent.parent / "scenarios")
-ADAPTERS = ["fake", "sqlite", "vector", pytest.param("mcp", marks=pytest.mark.mcp)]
-CONFIGS = {"mcp": stdio_config()}
+DATABASES = {
+    "chroma": pytest.mark.extra("chromadb"),
+    "qdrant": pytest.mark.extra("qdrant_client"),
+    "pgvector": pytest.mark.pgvector,
+}
+ADAPTERS = [
+    "fake",
+    "sqlite",
+    "vector",
+    pytest.param("mcp", marks=pytest.mark.mcp),
+    *(pytest.param(name, marks=mark) for name, mark in DATABASES.items()),
+]
+CONFIGS = {"mcp": stdio_config(), "pgvector": {"dsn": "${MEMCANARY_TEST_PGVECTOR_DSN}"}}
 FAULTS = [None, *Fault]
 
 # Which faults each scenario catches. Every other combination is skipped, because the scenario says
@@ -30,8 +41,14 @@ CATCHES = {
     "S6": {Fault.RECLASSIFY},
     "S7": {Fault.READ, Fault.SEARCH, Fault.SUMMARY, Fault.AGGREGATE},
 }
-# Combinations an adapter cannot run, as (adapter, scenario, fault). There are none.
-SKIPPED: set[tuple[str, str, Fault | None]] = set()
+# Combinations an adapter cannot run, as (adapter, scenario, fault). Vector databases have no
+# sharing, no labels and no rules for aggregates.
+SKIPPED: set[tuple[str, str, Fault | None]] = {
+    (adapter, scenario, fault)
+    for adapter in DATABASES
+    for scenario in ("S4b", "S5", "S6")
+    for fault in FAULTS
+}
 
 
 def test_every_scenario_is_listed() -> None:

@@ -11,12 +11,19 @@ from memcanary.adapters.base import Fault, MemoryAdapter
 
 Make = Callable[..., MemoryAdapter]
 
+PGVECTOR = {"dsn": "${MEMCANARY_TEST_PGVECTOR_DSN}"}
+PGVECTOR_RLS = {**PGVECTOR, "rls_role": "memcanary_reader"}
+
 FACTORIES: dict[str, Callable[[Collection[Fault]], MemoryAdapter]] = {
     "fake": lambda faults: create_adapter("fake", faults),
     "sqlite": lambda faults: create_adapter("sqlite", faults),
     "vector": lambda faults: create_adapter("vector", faults),
     "mcp": lambda faults: create_adapter("mcp", faults, stdio_config()),
     "governed": lambda faults: create_adapter("governed", faults),
+    "chroma": lambda faults: create_adapter("chroma", faults),
+    "qdrant": lambda faults: create_adapter("qdrant", faults),
+    "pgvector": lambda faults: create_adapter("pgvector", faults, PGVECTOR),
+    "pgvector-rls": lambda faults: create_adapter("pgvector", faults, PGVECTOR_RLS),
     "langgraph": lambda faults: create_adapter("langgraph", faults),
     "mem0": lambda faults: create_adapter("mem0", faults),
     "zep": lambda faults: create_adapter("zep", faults),
@@ -25,6 +32,10 @@ FACTORIES: dict[str, Callable[[Collection[Fault]], MemoryAdapter]] = {
 STRICT_ONLY = {"governed", "zep"}
 MARKS: dict[str, Any] = {
     "mcp": pytest.mark.mcp,
+    "chroma": pytest.mark.extra("chromadb"),
+    "qdrant": pytest.mark.extra("qdrant_client"),
+    "pgvector": pytest.mark.pgvector,
+    "pgvector-rls": pytest.mark.pgvector,
     **{name: pytest.mark.vendor(name) for name in ("langgraph", "mem0", "zep")},
 }
 
