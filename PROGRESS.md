@@ -64,16 +64,16 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase H: Sprint 8, docs and release prep (`sprint-8`)
 
-- [ ] H1 Docs site
-- [ ] H2 Taxonomy
-- [ ] H3 Baseline findings
-- [ ] H4 Blog draft
-- [ ] H5 Changelog and version 0.1.0
-- [ ] H6 CITATION.cff
-- [ ] H7 First issues
-- [ ] H8 Repo metadata
-- [ ] H9 README
-- [ ] H10 Ready for owner
+- [x] H1 Docs site
+- [x] H2 Taxonomy
+- [x] H3 Baseline findings
+- [x] H4 Blog draft
+- [x] H5 Changelog and version 0.1.0
+- [x] H6 CITATION.cff
+- [x] H7 First issues
+- [x] H8 Repo metadata
+- [x] H9 README
+- [x] H10 Ready for owner
 
 ## Blocked
 
@@ -107,4 +107,18 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Ready for owner
 
-- Merge order: #1, then #2, then each later phase PR in number order.
+In this order:
+
+- [ ] Merge the PRs in number order: #1, #2, #3, #4, #5, #6, #7, #8. Each is based on the one before it, so check that
+      GitHub has retargeted the next PR to `main` before merging it.
+- [ ] Make the repository public. Badges, `pip install` from GitHub and the Action only work for others after that.
+- [ ] Configure a trusted publisher on PyPI for `release.yml`, then push the tag `v0.1.0`. Set the date in
+      `CHANGELOG.md` first.
+- [ ] Push a container image built from `Dockerfile`.
+- [ ] Deploy the docs site (`uv run mkdocs build --strict`).
+- [ ] Tag the Action `v0`.
+- [ ] Review and publish `docs/blog/drafts/introducing-memcanary.md`.
+- [ ] Choose a website or domain.
+- [ ] Provide a Zep API key, to test that adapter for real.
+- [ ] Provide the MemLeak and PiSAs dataset files, to write their importers.
+- [ ] Decide on the docs tool: Material for MkDocs announces its end of life for May 2027 and names Zensical as successor.

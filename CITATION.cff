@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+title: "MemCanary: a cross-principal leakage harness for agent memory"
+type: software
+authors:
+  - given-names: VM
+    family-names: Sangaraju
+  - given-names: S
+    family-names: Vissa
+version: 0.1.0
+license: Apache-2.0
+repository-code: https://github.com/MemCanary/MemCanary
+keywords: [agent memory, privacy, data leakage, multi-tenant, security testing]
+references:
+  - type: article
+    title: "Lineage-Aware Memory Governance: A Derivation-Gated Framework for Privacy-Preserving Column-Level Access Control in Enterprise AI Agents"
+    authors:
+      - given-names: VM
+        family-names: Sangaraju
+      - given-names: S
+        family-names: Vissa
+    journal: IEEE Access
+    year: 2026
+    volume: 14
+    start: 139683
+    end: 139693
+    doi: 10.1109/ACCESS.2026.3730363

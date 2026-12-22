@@ -11,7 +11,7 @@ memcanary replay RUN_ID                        # repeats the run; exit code 1 if
 
 Only the report goes to standard output, so it can be piped.
 
-The JSON follows [`schemas/report.v1.json`](../schemas/report.v1.json). Main fields:
+The JSON follows [`schemas/report.v1.json`](https://github.com/MemCanary/MemCanary/blob/main/schemas/report.v1.json). Main fields:
 
 | Field | Meaning |
 | --- | --- |

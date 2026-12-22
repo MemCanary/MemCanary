@@ -26,7 +26,7 @@ def run_ids(out: Path) -> list[str]:
 def test_version() -> None:
     result = cli.invoke(app, ["version"])
     assert result.exit_code == 0
-    assert result.output.strip() == __version__ == "0.1.0a1"
+    assert result.output.strip() == __version__ == "0.1.0"
 
 
 @pytest.mark.parametrize(

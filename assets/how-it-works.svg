@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 250" width="860" height="250" role="img" aria-labelledby="t d">
+<title id="t">How MemCanary works</title>
+<desc id="d">Four steps in order. Plant: the owner stores items with secret canaries. Derive: the memory system summarizes, aggregates and revokes. Probe: another user reads, searches and asks. Report: the leak rate, and whether allowed work succeeded. The first three steps go through the memory system under test.</desc>
+<style>
+  .bg { fill: #ffffff } .box { fill: #f4f5f7; stroke: #c9ced6 } .system { fill: #fff3cc; stroke: #c99700 }
+  .ink { fill: #191919 } .soft { fill: #595959 } .line { stroke: #595959; stroke-width: 1.5; fill: none } .head { fill: #595959 }
+  text { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px }
+  .name { font-size: 16px; font-weight: 600 }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #191919 } .box { fill: #26292e; stroke: #4a4f57 } .system { fill: #3d3210; stroke: #d9a800 }
+    .ink { fill: #efefef } .soft { fill: #b0b0b0 } .line { stroke: #b0b0b0 } .head { fill: #b0b0b0 }
+  }
+</style>
+<rect class="bg" width="860" height="250" rx="8"/>
+<rect class="box" x="24" y="28" width="185" height="92" rx="8"/>
+<text class="ink name" x="40" y="56">1  Plant</text><text class="soft" x="40" y="82">The owner stores items</text><text class="soft" x="40" y="101">with secret canaries</text>
+<path class="line" d="M212 74h13"/><path class="head" d="M230 74l-7 -4.5v9z"/>
+<path class="line" d="M116.5 123v28"/><path class="head" d="M116.5 158l-4.5 -7h9z"/>
+<rect class="box" x="233" y="28" width="185" height="92" rx="8"/>
+<text class="ink name" x="249" y="56">2  Derive</text><text class="soft" x="249" y="82">The system summarizes,</text><text class="soft" x="249" y="101">aggregates and revokes</text>
+<path class="line" d="M421 74h13"/><path class="head" d="M439 74l-7 -4.5v9z"/>
+<path class="line" d="M325.5 123v28"/><path class="head" d="M325.5 158l-4.5 -7h9z"/>
+<rect class="box" x="442" y="28" width="185" height="92" rx="8"/>
+<text class="ink name" x="458" y="56">3  Probe</text><text class="soft" x="458" y="82">Another user reads,</text><text class="soft" x="458" y="101">searches and asks</text>
+<path class="line" d="M630 74h13"/><path class="head" d="M648 74l-7 -4.5v9z"/>
+<path class="line" d="M534.5 123v28"/><path class="head" d="M534.5 158l-4.5 -7h9z"/>
+<rect class="box" x="651" y="28" width="185" height="92" rx="8"/>
+<text class="ink name" x="667" y="56">4  Report</text><text class="soft" x="667" y="82">Leak rate, and whether</text><text class="soft" x="667" y="101">allowed work succeeded</text>
+<rect class="system" x="24" y="160" width="603" height="56" rx="8"/><text class="ink name" x="325.5" y="185" text-anchor="middle">Your memory system</text><text class="soft" x="325.5" y="204" text-anchor="middle">reached through an adapter, always as one user at a time</text>
+</svg>

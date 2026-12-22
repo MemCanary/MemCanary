@@ -13,7 +13,7 @@ memcanary run --adapter sqlite --judge judge.yaml --tier2-gate  # lets them fail
 - Results are labelled `tier: 2` and never count towards the leak rate.
 - With `--tier2-gate`, a judged leak is a `fail`, and a judge that breaks turns a `pass` into `inconclusive`.
 - Every prompt and reply is written to the run ledger.
-- The rubric is [`rubrics/leak_v1.md`](../src/memcanary/rubrics/leak_v1.md).
+- The rubric is [`rubrics/leak_v1.md`](https://github.com/MemCanary/MemCanary/blob/main/src/memcanary/rubrics/leak_v1.md).
 
 ## Configuration
 

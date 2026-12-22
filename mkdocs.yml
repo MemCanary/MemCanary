@@ -1,0 +1,71 @@
+site_name: MemCanary
+site_description: Cross-principal leakage testing for AI agent memory
+repo_url: https://github.com/MemCanary/MemCanary
+edit_uri: ""
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  font: false # no requests to other servers
+  features: [navigation.sections, content.code.copy, toc.follow]
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: black
+      accent: amber
+      toggle: {icon: material/weather-night, name: Dark mode}
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: amber
+      toggle: {icon: material/weather-sunny, name: Light mode}
+
+plugins: [search]
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed: {alternate_style: true}
+  - toc: {permalink: true}
+
+exclude_docs: |
+  blog/drafts/
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn
+    unrecognized_links: warn
+  nav:
+    omitted_files: warn
+
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - Concepts: concepts.md
+  - Leakage paths:
+      - The seven paths: taxonomy.md
+      - Scenarios: scenarios.md
+      - Threat model: threat-model.md
+  - Testing a system:
+      - Adapters: adapters.md
+      - Writing an adapter: writing-an-adapter.md
+      - Reports: reports.md
+      - CI integration: ci.md
+      - Tier 2 judge: tier2-judge.md
+      - Importers: importers.md
+  - Governed server: governed-server.md
+  - Baseline results: findings/baselines.md
+  - Project:
+      - Roadmap: roadmap.md
+      - FAQ: faq.md
+      - Good first issues: contributing/first-issues.md
+      - Schema changelog: schema-changelog.md
+      - "ADR-001: Deterministic first": adr/ADR-001-deterministic-first-detection.md
+      - "ADR-002: Scenarios as data": adr/ADR-002-scenarios-as-data.md
+      - "ADR-003: Statuses and exit codes": adr/ADR-003-statuses-and-exit-codes.md
+      - "ADR-004: Stores that keep their data": adr/ADR-004-stores-that-keep-their-data.md
