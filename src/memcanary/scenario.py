@@ -331,6 +331,13 @@ def load_scenario(path: Path) -> Scenario:
         raise ScenarioError(f"{path}: {error}") from error
 
 
+def bundled_scenarios() -> Path:
+    """The scenarios that come with MemCanary: inside an installed package, or in the repository."""
+    here = Path(__file__).parent
+    installed = here / "bundled_scenarios"
+    return installed if installed.is_dir() else here.parent.parent / "scenarios"
+
+
 def load_scenarios(path: Path) -> list[Scenario]:
     """Load one file, or every ``*.yaml`` and ``*.yml`` in a directory, sorted by filename."""
     files = [path]
