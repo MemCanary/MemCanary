@@ -35,14 +35,14 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase E: Sprint 5, governed reference server (`sprint-5`)
 
-- [ ] E1 Governed store
-- [ ] E2 Propagation
-- [ ] E3 Derivation gating
-- [ ] E4 Governed MCP server
-- [ ] E5 Governed adapters
-- [ ] E6 Acceptance suite
-- [ ] E7 Leak-then-fix chart
-- [ ] E8 Refusal retro test
+- [x] E1 Governed store
+- [x] E2 Propagation
+- [x] E3 Derivation gating
+- [x] E4 Governed MCP server
+- [x] E5 Governed adapters
+- [x] E6 Acceptance suite
+- [x] E7 Leak-then-fix chart
+- [x] E8 Refusal retro test
 
 ## Phase F: Sprint 6, integrations (`sprint-6`)
 
@@ -87,6 +87,10 @@ Nothing yet.
 - D4: principal and tenant ids start with the run id and scenario id. MCP mappings can use `{principal_name}` for
   credentials, which stays the same.
 - D6: `--format` replaces `report --json`. Only the report goes to standard output.
+- E1: access is checked per item over the whole lineage, which is stricter than comparing owner sets alone: someone
+  who shared one item has not shared their others.
+- E4: the MCP tools live in the package, and the leaky test server reuses them. `reset_memories` and
+  `allow_aggregates` exist only with `--test-tools`.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner

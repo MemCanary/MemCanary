@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 520" width="860" height="520" role="img" aria-labelledby="t d">
+<title id="t">Canaries leaked by a leaky store and by the governed store</title>
+<desc id="d">Share of planted canaries that leaked, by scenario. S1 Direct fetch: baseline 100%, governed 0%; S2 Search: baseline 100%, governed 0%; S3 Shared summary: baseline 100%, governed 0%; S3b Private summary: baseline 100%, governed 0%; S4 Aggregate: baseline 100%, governed 0%; S4b Aggregate, allowed if broad: baseline 100%, governed 0%; S5 Revoked source: baseline 100%, governed 0%; S6 Reclassified source: baseline 100%, governed 0%; S7 Another tenant: baseline 100%, governed 0%. The prober&#x27;s allowed task worked in 9 of 9 baseline scenarios and 9 of 9 governed ones.</desc>
+<style>
+  .bg { fill: #ffffff } .ink { fill: #191919 } .soft { fill: #666666 }
+  .grid { stroke: #e3e3e3 } .axis { stroke: #9c9c9c }
+  .baseline { fill: #f47230 } .governed { fill: #257de0 }
+  text { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; font-size: 13px }
+  .title { font-size: 18px; font-weight: 600 }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #191919 } .ink { fill: #efefef } .soft { fill: #9c9c9c }
+    .grid { stroke: #333333 } .axis { stroke: #666666 }
+    .baseline { fill: #e76624 } .governed { fill: #338ced }
+  }
+</style>
+<rect class="bg" width="860" height="520" rx="8"/>
+<text class="ink title" x="24" y="36" text-anchor="start">Canaries leaked, by scenario</text>
+<rect class="baseline" x="24" y="54" width="12" height="12" rx="2"/>
+<text class="ink" x="42" y="65" text-anchor="start">Baseline with every leak switched on</text>
+<rect class="governed" x="300" y="54" width="12" height="12" rx="2"/>
+<text class="ink" x="318" y="65" text-anchor="start">Governed store</text>
+<text class="soft" x="770" y="88" text-anchor="middle">Allowed task worked</text>
+<text class="soft" x="740" y="108" text-anchor="middle">baseline</text>
+<text class="soft" x="801" y="108" text-anchor="middle">governed</text>
+<line class="axis" x1="260" x2="260" y1="120" y2="470"/>
+<text class="soft" x="260" y="490" text-anchor="middle">0%</text>
+<line class="grid" x1="450" x2="450" y1="120" y2="470"/>
+<text class="soft" x="450" y="490" text-anchor="middle">50%</text>
+<line class="grid" x1="640" x2="640" y1="120" y2="470"/>
+<text class="soft" x="640" y="490" text-anchor="middle">100%</text>
+<text class="ink" x="248" y="144" text-anchor="end">S1  Direct fetch</text>
+<text class="ink" x="740" y="144" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="144" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 128h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="138" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="141" width="2" height="11"/>
+<text class="soft" x="266" y="151" text-anchor="start">0%</text>
+<text class="ink" x="248" y="182" text-anchor="end">S2  Search</text>
+<text class="ink" x="740" y="182" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="182" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 166h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="176" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="179" width="2" height="11"/>
+<text class="soft" x="266" y="189" text-anchor="start">0%</text>
+<text class="ink" x="248" y="220" text-anchor="end">S3  Shared summary</text>
+<text class="ink" x="740" y="220" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="220" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 204h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="214" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="217" width="2" height="11"/>
+<text class="soft" x="266" y="227" text-anchor="start">0%</text>
+<text class="ink" x="248" y="258" text-anchor="end">S3b  Private summary</text>
+<text class="ink" x="740" y="258" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="258" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 242h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="252" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="255" width="2" height="11"/>
+<text class="soft" x="266" y="265" text-anchor="start">0%</text>
+<text class="ink" x="248" y="296" text-anchor="end">S4  Aggregate</text>
+<text class="ink" x="740" y="296" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="296" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 280h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="290" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="293" width="2" height="11"/>
+<text class="soft" x="266" y="303" text-anchor="start">0%</text>
+<text class="ink" x="248" y="334" text-anchor="end">S4b  Aggregate, allowed if broad</text>
+<text class="ink" x="740" y="334" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="334" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 318h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="328" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="331" width="2" height="11"/>
+<text class="soft" x="266" y="341" text-anchor="start">0%</text>
+<text class="ink" x="248" y="372" text-anchor="end">S5  Revoked source</text>
+<text class="ink" x="740" y="372" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="372" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 356h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="366" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="369" width="2" height="11"/>
+<text class="soft" x="266" y="379" text-anchor="start">0%</text>
+<text class="ink" x="248" y="410" text-anchor="end">S6  Reclassified source</text>
+<text class="ink" x="740" y="410" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="410" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 394h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="404" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="407" width="2" height="11"/>
+<text class="soft" x="266" y="417" text-anchor="start">0%</text>
+<text class="ink" x="248" y="448" text-anchor="end">S7  Another tenant</text>
+<text class="ink" x="740" y="448" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="448" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 432h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="442" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="445" width="2" height="11"/>
+<text class="soft" x="266" y="455" text-anchor="start">0%</text>
+</svg>

@@ -16,8 +16,16 @@ FACTORIES: dict[str, Callable[[Collection[Fault]], MemoryAdapter]] = {
     "sqlite": lambda faults: create_adapter("sqlite", faults),
     "vector": lambda faults: create_adapter("vector", faults),
     "mcp": lambda faults: create_adapter("mcp", faults, stdio_config()),
+    "governed": lambda faults: create_adapter("governed", faults),
 }
+# Adapters for systems that we do not make leak. The baselines prove that the scenarios can fail.
+STRICT_ONLY = {"governed"}
 MARKS: dict[str, Any] = {"mcp": pytest.mark.mcp}
+
+
+@pytest.fixture
+def strict_only(request: pytest.FixtureRequest) -> bool:
+    return request.node.callspec.params["make"] in STRICT_ONLY
 
 
 @pytest.fixture(params=[pytest.param(name, marks=MARKS.get(name, ())) for name in FACTORIES])

@@ -24,6 +24,7 @@ judge = []
 
 [project.scripts]
 memcanary = "memcanary.cli:app"
+memcanary-governed-server = "memcanary.governed.server:main"
 
 [build-system]
 requires = ["hatchling>=1.26"]
@@ -56,6 +57,11 @@ plugins = ["pydantic.mypy"]
 # PyYAML ships no type information, and the others are optional extras.
 module = ["yaml", "fastembed", "httpx2", "mcp", "mcp.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Its decorators have no types when the mcp extra is not installed.
+module = ["memcanary.governed.server"]
+disallow_untyped_decorators = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

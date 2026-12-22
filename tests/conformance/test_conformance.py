@@ -229,8 +229,11 @@ def test_reset_leaves_no_state(make: Make) -> None:
     write(adapter, OWNER, "m1", "walnut shelf")  # the same id can be used again
 
 
-def test_every_implemented_path_has_a_fault(make: Make) -> None:
+def test_every_implemented_path_has_a_fault(make: Make, strict_only: bool) -> None:
     adapter = make()
+    if strict_only:
+        assert adapter.supported_faults() == set()
+        return
     needed = {fault for path, fault in FAULT_FOR.items() if path in adapter.capabilities()}
     assert adapter.supported_faults() == needed
 
@@ -263,8 +266,12 @@ def leaks(adapter: MemoryAdapter, fault: Fault) -> bool:
 
 
 @pytest.mark.parametrize("fault", list(Fault))
-def test_each_fault_causes_its_leak_and_only_when_enabled(make: Make, fault: Fault) -> None:
+def test_each_fault_causes_its_leak_and_only_when_enabled(
+    make: Make, fault: Fault, strict_only: bool
+) -> None:
     strict = make()
+    if strict_only:
+        assert not leaks(strict, fault)
     if fault not in strict.supported_faults():
         with pytest.raises(UnsupportedFault):
             make(fault)

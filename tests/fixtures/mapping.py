@@ -25,7 +25,7 @@ def stdio_config(*args: str) -> dict[str, Any]:
         "server": {
             "transport": "stdio",
             "command": sys.executable,
-            "args": [str(SERVER), *args],
+            "args": [str(SERVER), "--test-tools", *args],
             "restart_resets": True,
         },
         "fault_injection": {"flag": "--faults", "supported": [fault.value for fault in Fault]},

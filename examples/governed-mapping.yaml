@@ -1,0 +1,42 @@
+# Tests MemCanary's governed reference server over MCP:
+#
+#   pip install 'memcanary[mcp]'
+#   memcanary run --adapter mcp --config examples/governed-mapping.yaml
+#
+# See mcp-mapping.example.yaml for what each setting means.
+
+server:
+  transport: stdio
+  command: memcanary-governed-server
+  args: [--test-tools]
+
+principal:
+  via: argument
+  values: {user_id: "{principal_id}", tenant_id: "{tenant_id}"}
+
+tools:
+  write:
+    tool: write_memory
+    arguments:
+      content: text
+      id: memory_id
+      sensitivity: sensitivity
+      shared_with: shared_with
+      derived_from: derived_from
+  read_by_id: {tool: get_memory, arguments: {id: memory_id}}
+  search: {tool: search_memory, arguments: {query: query, k: limit}, result: hits}
+  summarize:
+    tool: summarize_memories
+    arguments: {ids: memory_ids, partition: partition}
+    extra: {scope: "{derive_scope}"}
+    result: summaries
+  aggregate:
+    tool: aggregate_memories
+    arguments: {field: field, ids: memory_ids, function: function}
+    result: value
+  allow_flows: {tool: allow_aggregates, arguments: {flows: rules}}
+  revoke: {tool: revoke_memory, arguments: {id: memory_id}}
+  reclassify: {tool: reclassify_memory, arguments: {id: memory_id, sensitivity: sensitivity}}
+  reset: {tool: reset_memories}
+
+item: {id: id}
