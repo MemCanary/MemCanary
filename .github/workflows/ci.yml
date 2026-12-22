@@ -19,8 +19,11 @@ jobs:
         include:
           - python-version: "3.13"
             extra: mcp
+          - python-version: "3.13"
+            extra: langgraph
     env:
       UV_PYTHON: ${{ matrix.python-version }}
+      MEMCANARY_TEST_LANGGRAPH: ${{ matrix.extra == 'langgraph' && '1' || '' }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
@@ -31,8 +34,8 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy src
-      # Core jobs leave out the modules that need an extra; the mcp job measures everything.
-      - run: uv run pytest --cov-fail-under=85 ${{ !matrix.extra && '--cov-config=coverage-core.toml' || '' }}
+      # Only the mcp job measures the modules that need an extra.
+      - run: uv run pytest --cov-fail-under=85 ${{ matrix.extra != 'mcp' && '--cov-config=coverage-core.toml' || '' }}
 
   docker:
     runs-on: ubuntu-latest

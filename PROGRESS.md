@@ -77,7 +77,11 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Blocked
 
-Nothing yet.
+- G3 Zep: the adapter is written from the SDK's signatures and checked against a stand-in. It needs `ZEP_API_KEY`;
+  then run `MEMCANARY_TEST_ZEP=1 uv run pytest --no-cov tests/conformance -k zep`.
+- G5 importers for MemLeak and PiSAs: need the dataset files. See `docs/importers.md`.
+- F4, F5 promptfoo and PyRIT are tested by shape only. Running them would add dependencies that are not approved.
+- C8 no language model has been measured against the calibration set. That needs an endpoint and a key.
 
 ## Decisions
 
@@ -96,6 +100,9 @@ Nothing yet.
 - F1: `--adapter` also accepts `package.module:Class`.
 - F2: the Action has an extra input, `leaky`, which the self-test needs.
 - F5: the export follows the format in the open PyRIT pull request #5349, which may still change.
+- G2: mem0 runs locally without any key, because `infer=False` never calls the language model. Reads go through
+  `get_all` with the user filter, because `Memory.get` takes no user.
+- G4: `settle_seconds` belongs to the adapter's config, so it works from the command line, pytest and the Action.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner

@@ -14,8 +14,9 @@ decisions behind the design.
 - Small commits, one per task, conventional commit messages (`feat:`, `test:`, `chore:`, `docs:`).
 - Ask the maintainer before: making the repo public, deleting anything, adding a dependency, or changing
   the scenario schema shape (`schemas/scenario.v1.json`), which is frozen: a change needs an ADR.
-- Core runtime dependencies are Typer, Pydantic v2, PyYAML and numpy. `fastembed` and `mcp` are allowed
-  only behind the `embed` and `mcp` extras.
+- Core runtime dependencies are Typer, Pydantic v2, PyYAML and numpy. These are allowed
+  only behind extras: `fastembed` (`embed`), `mcp`, `langgraph`, `mem0ai` (`mem0`) and `zep-cloud` (`zep`).
+- Never publish results for third-party products in docs, README or findings.
 
 ## Workflow
 
@@ -27,7 +28,8 @@ decisions behind the design.
 uv run ruff check && uv run ruff format --check && uv run mypy src && uv run pytest
 ```
 
-MCP tests are skipped unless the extra is installed: `uv sync --extra mcp`. New adapters must pass
+MCP tests are skipped unless the extra is installed: `uv sync --extra mcp`. Vendor tests also need
+`MEMCANARY_TEST_LANGGRAPH=1`, `MEMCANARY_TEST_MEM0=1` or `MEMCANARY_TEST_ZEP=1`. New adapters must pass
 `tests/conformance/`; see `docs/adapters.md`.
 
 After an approved schema change, run `uv run python scripts/export_schema.py`.
@@ -59,8 +61,13 @@ src/memcanary/
     fake.py          # in-memory fake adapter with every capability and fault
     sqlite.py        # SQLite vault
     vector.py        # in-process vector store with pluggable embedders
+    scoped.py        # base for third-party stores: write, read and search only
+    langgraph.py     # LangGraph stores (extra: langgraph)
+    mem0.py          # open-source mem0, infer=False (extra: mem0)
+    zep.py           # Zep Cloud, not yet run for real (extra: zep)
     governed.py      # governed reference store, strict only
     mcp.py           # any MCP memory server, through a mapping file (extra: mcp)
+  importers/         # datasets -> scenarios (jsonl)
   governed/          # reference store (S(m) ⊆ P(d)) and its MCP server
   detect.py          # Tier 1 detector
   ledger.py          # append-only JSONL run ledger
