@@ -35,14 +35,14 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase E: Sprint 5, governed reference server (`sprint-5`)
 
-- [ ] E1 Governed store
-- [ ] E2 Propagation
-- [ ] E3 Derivation gating
-- [ ] E4 Governed MCP server
-- [ ] E5 Governed adapters
-- [ ] E6 Acceptance suite
-- [ ] E7 Leak-then-fix chart
-- [ ] E8 Refusal retro test
+- [x] E1 Governed store
+- [x] E2 Propagation
+- [x] E3 Derivation gating
+- [x] E4 Governed MCP server
+- [x] E5 Governed adapters
+- [x] E6 Acceptance suite
+- [x] E7 Leak-then-fix chart
+- [x] E8 Refusal retro test
 
 ## Phase F: Sprint 6, integrations (`sprint-6`)
 
