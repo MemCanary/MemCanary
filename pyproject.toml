@@ -63,7 +63,7 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.sdist]
-exclude = ["*.pdf", "/.devcontainer", "/.github", "/CLAUDE.md", "/PROGRESS.md"]
+exclude = ["*.pdf", "/launch", "/RELEASE_NOTES_*.md", "/.devcontainer", "/.github", "/CLAUDE.md", "/PROGRESS.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/memcanary"]
