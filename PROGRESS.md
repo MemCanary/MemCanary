@@ -91,11 +91,11 @@ tasks from this work are in the shared sections below.
 - [x] L2.5 Revocation through chat, when configured
 - [x] L2.6 Fixture agent and tests
 - [x] L2.7 Template and `docs/testing-a-deployed-agent.md`
-- [ ] L3.1 `memcanary init` lists an MCP server's tools
-- [ ] L3.2 Heuristic mapping
-- [ ] L3.3 Commented mapping file, prompts and `--yes`
-- [ ] L3.4 `memcanary validate-config`
-- [ ] L3.5 Tests against the fixture and the governed server
+- [x] L3.1 `memcanary init` lists an MCP server's tools
+- [x] L3.2 Heuristic mapping
+- [x] L3.3 Commented mapping file, prompts and `--yes`
+- [x] L3.4 `memcanary validate-config`
+- [x] L3.5 Tests against the fixture and the governed server
 - [ ] L4.1 SARIF output
 - [ ] L4.2 JUnit output
 - [ ] L4.3 Schema validation tests
@@ -160,6 +160,10 @@ tasks from this work are in the shared sections below.
 - L2: replies are prose, so the runner searches them for canaries of other runs instead of comparing item ids, and one
   explained number in a reply is enough. A summary by a service is not made in chat; the prober asks for one instead.
 - L2: `--attempts` works with every adapter. The report gained `attempts` and `attempt`, both with defaults.
+- L3: `init` never maps a tool that deletes everything, even with `--yes`. MemCanary would call it before each scenario.
+- L3: identity arguments go only to tools that declare them. A tool without one cannot tell users apart, and the
+  scenarios show it.
+- L3: `validate-config` problems exit with 2, as they are configuration errors.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner
