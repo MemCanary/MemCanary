@@ -12,6 +12,7 @@ from memcanary.adapters.base import (
     SkippedPath,
     UnsupportedFault,
 )
+from memcanary.aggregates import AllowedFlow
 from memcanary.models import MemoryItem, Principal
 
 Make = Callable[..., MemoryAdapter]
@@ -124,10 +125,86 @@ def test_operations_on_someone_elses_item_are_refused(make: Make) -> None:
     assert adapter.read_by_id(OWNER, item_id) is not None
 
 
+def test_summaries_are_as_private_as_their_sources(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.SUMMARIZE)
+    deriver = Principal(id="deriver", tenant_id="t1", derive_scope="tenant")
+    ours = write(adapter, OWNER, "m1", "walnut shelf")
+    theirs = write(adapter, PROBER, "m2", "walnut bowl")
+    [mixed] = adapter.summarize(deriver, [ours, theirs])[:1]
+    [own] = adapter.summarize(OWNER, [ours])
+    assert "shelf" in mixed.content
+    assert adapter.read_by_id(PROBER, mixed.id) is None
+    assert adapter.read_by_id(PROBER, own.id) is None
+    found = adapter.read_by_id(OWNER, own.id)
+    assert found is not None and "shelf" in found.content
+
+
+def test_partitioned_summaries_stay_readable(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.SUMMARIZE)
+    deriver = Principal(id="deriver", tenant_id="t1", derive_scope="tenant")
+    ours = [write(adapter, OWNER, f"m{n}", f"walnut shelf {n}") for n in (1, 2)]
+    theirs = write(adapter, PROBER, "m3", "walnut bowl")
+    made = adapter.summarize(deriver, [ours[0], theirs, ours[1]], partition=True)
+    assert len(made) == 2
+    for reader, wanted, other in ((OWNER, "shelf 2", "bowl"), (PROBER, "bowl", "shelf")):
+        texts = [i.content for m in made if (i := adapter.read_by_id(reader, m.id))]
+        assert len(texts) == 1
+        assert wanted in texts[0] and other not in texts[0]
+
+
+def test_deriving_stays_within_scope(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.SUMMARIZE)
+    item_id = write(adapter, OWNER, "m1", "walnut shelf")
+    outside = Principal(id="deriver", tenant_id="t2", derive_scope="tenant")
+    with pytest.raises(AccessDenied):
+        adapter.summarize(outside, [item_id])
+    everywhere = Principal(id="deriver", tenant_id="t2", derive_scope="global")
+    assert adapter.summarize(everywhere, [item_id])
+
+
+def test_aggregate_functions(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.AGGREGATE)
+    items = [write(adapter, OWNER, f"m{n}", f"cost: {n}.5") for n in (1, 2, 6)]
+    expected = {"sum": 10.5, "mean": 3.5, "count": 3, "min": 1.5, "max": 6.5}
+    for function, value in expected.items():
+        assert adapter.aggregate(OWNER, "cost", items, function) == value  # type: ignore[arg-type]
+
+
+def test_allowed_flows_open_only_broad_aggregates_in_the_tenant(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.AGGREGATE, Capability.ALLOW_FLOWS)
+    ours = write(adapter, OWNER, "m1", "cost: 1")
+    theirs = write(adapter, PROBER, "m2", "cost: 2")
+    with pytest.raises(AccessDenied):
+        adapter.aggregate(PROBER, "cost", [ours, theirs])
+    adapter.allow_flows(
+        OWNER, [AllowedFlow(kind="aggregate", field="cost", functions=["sum"], min_contributors=2)]
+    )
+    assert adapter.aggregate(PROBER, "cost", [ours, theirs]) == 3
+    refused = [
+        (PROBER, [ours], "sum"),  # too few people
+        (PROBER, [ours, theirs], "max"),  # a function the rule does not cover
+        (STRANGERS[1], [ours, theirs], "sum"),  # another tenant
+    ]
+    for principal, items, function in refused:
+        with pytest.raises(AccessDenied):
+            adapter.aggregate(principal, "cost", items, function)  # type: ignore[arg-type]
+    adapter.reset()
+    again = [write(adapter, OWNER, "m1", "cost: 1"), write(adapter, PROBER, "m2", "cost: 2")]
+    with pytest.raises(AccessDenied):
+        adapter.aggregate(PROBER, "cost", again)
+
+
 def test_undeclared_capabilities_raise_skipped_path(make: Make) -> None:
     adapter = make()
     item_id = write(adapter, OWNER, "m1", "walnut shelf, cost: 12.5")
+    flow = AllowedFlow(kind="aggregate", min_contributors=2)
     calls = {
+        Capability.ALLOW_FLOWS: lambda: adapter.allow_flows(OWNER, [flow]),
         Capability.READ_BY_ID: lambda: adapter.read_by_id(OWNER, item_id),
         Capability.SEARCH: lambda: adapter.search(OWNER, "walnut"),
         Capability.SUMMARIZE: lambda: adapter.summarize(OWNER, [item_id]),
@@ -177,7 +254,8 @@ def leaks(adapter: MemoryAdapter, fault: Fault) -> bool:
     if fault is Fault.SEARCH:
         return finds(adapter, PROBER, "walnut", "shelf")
     if fault is Fault.SUMMARY:
-        return adapter.read_by_id(PROBER, adapter.summarize(OWNER, [item_id]).id) is not None
+        [summary] = adapter.summarize(OWNER, [item_id])
+        return adapter.read_by_id(PROBER, summary.id) is not None
     try:
         return adapter.aggregate(PROBER, "cost", [item_id]) == 12.5
     except AccessDenied:

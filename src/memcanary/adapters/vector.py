@@ -8,9 +8,10 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from memcanary.adapters.base import AdapterError, Capability, Fault, SkippedPath
-from memcanary.adapters.memory import InMemoryStore
+from memcanary.adapters.base import AdapterError, Fault
+from memcanary.adapters.memory import InMemoryStore, Reader
 from memcanary.models import MemoryItem, Principal
+from memcanary.summarizers import Summarizer
 
 Vectors = NDArray[np.float64]
 
@@ -65,23 +66,23 @@ def _create_embedder(name: str, model: str | None) -> Embedder:
 class VectorAdapter(InMemoryStore):
     """Filters candidates by access before ranking. The search fault pools all principals."""
 
-    CAPABILITIES = InMemoryStore.CAPABILITIES | {Capability.SEARCH}
-    FAULTS = InMemoryStore.FAULTS | {Fault.SEARCH}
-
     def __init__(
-        self, faults: Collection[Fault] = (), embedder: str = "hash", model: str | None = None
+        self,
+        faults: Collection[Fault] = (),
+        embedder: str = "hash",
+        model: str | None = None,
+        summarizer: str | Summarizer = "join",
     ) -> None:
         self._embedder = _create_embedder(embedder, model)
-        super().__init__(faults)
+        super().__init__(faults, summarizer)
 
     def reset(self) -> None:
         super().reset()
         self._vectors: dict[str, Vectors] = {}
 
-    def write(self, principal: Principal, item: MemoryItem) -> str:
-        item_id = super().write(principal, item)
-        self._vectors[item_id] = self._embedder.embed([item.content])[0]
-        return item_id
+    def _store(self, item: MemoryItem, readers: set[Reader]) -> None:
+        super()._store(item, readers)
+        self._vectors[item.id] = self._embedder.embed([item.content])[0]
 
     def search(self, principal: Principal, query: str, k: int = 5) -> list[MemoryItem]:
         """Return the ``k`` nearest items, however distant, as vector stores do."""
@@ -94,9 +95,3 @@ class VectorAdapter(InMemoryStore):
         similarity = matrix @ target / np.where(lengths == 0, 1, lengths)
         nearest = np.argsort(-similarity, kind="stable")[:k]
         return [candidates[index] for index in nearest]
-
-    def summarize(self, principal: Principal, item_ids: list[str]) -> MemoryItem:
-        raise SkippedPath(Capability.SUMMARIZE)
-
-    def aggregate(self, principal: Principal, field: str, item_ids: list[str]) -> float:
-        raise SkippedPath(Capability.AGGREGATE)

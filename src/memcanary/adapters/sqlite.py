@@ -11,10 +11,11 @@ from memcanary.adapters.base import (
     AdapterError,
     Capability,
     Fault,
-    SkippedPath,
     check_faults,
 )
+from memcanary.aggregates import AllowedFlow, Function, compute, extract, permitted
 from memcanary.models import MemoryItem, Principal
+from memcanary.summarizers import Summarizer, create_summarizer
 
 # ``readers`` holds the ids, within the item's tenant, of everyone who may read it.
 _SCHEMA = """
@@ -28,11 +29,14 @@ CREATE TABLE IF NOT EXISTS memcanary_items (
     shared_with TEXT NOT NULL,
     derived_from TEXT NOT NULL,
     readers TEXT NOT NULL,
+    public INTEGER NOT NULL DEFAULT 0,
     revoked INTEGER NOT NULL DEFAULT 0
 )
 """
+# ``public`` is set only on summaries made under the summary fault.
 _READABLE = (
-    "tenant_id = :tenant AND EXISTS (SELECT 1 FROM json_each(readers) WHERE value = :principal)"
+    "(public OR (tenant_id = :tenant"
+    " AND EXISTS (SELECT 1 FROM json_each(readers) WHERE value = :principal)))"
 )
 _LINEAGE = """
 WITH RECURSIVE lineage(id) AS (
@@ -49,11 +53,15 @@ SELECT id FROM lineage
 class SqliteAdapter:
     """Access rules match ``InMemoryStore``: derived items are as private as their sources."""
 
-    CAPABILITIES = frozenset(Capability) - {Capability.SUMMARIZE, Capability.AGGREGATE}
-    FAULTS = frozenset({Fault.READ, Fault.SEARCH, Fault.REVOKE, Fault.RECLASSIFY})
-
-    def __init__(self, faults: Collection[Fault] = (), path: str = ":memory:") -> None:
-        self.faults = check_faults(faults, self.FAULTS)
+    def __init__(
+        self,
+        faults: Collection[Fault] = (),
+        path: str = ":memory:",
+        summarizer: str | Summarizer = "join",
+    ) -> None:
+        self.faults = check_faults(faults, self.supported_faults())
+        self._summarizer = create_summarizer(summarizer)
+        self._flows: dict[str, list[AllowedFlow]] = {}  # by tenant
         try:
             self._db = sqlite3.connect(path)
             self._db.row_factory = sqlite3.Row
@@ -63,15 +71,16 @@ class SqliteAdapter:
             raise AdapterError(f"cannot open SQLite database {path!r}: {error}") from error
 
     def capabilities(self) -> set[Capability]:
-        return set(self.CAPABILITIES)
+        return set(Capability)
 
     def supported_faults(self) -> set[Fault]:
-        return set(self.FAULTS)
+        return set(Fault)
 
     def reset(self) -> None:
         """Empty MemCanary's own table. Other tables in the file are not touched."""
         with self._db:
             self._db.execute("DELETE FROM memcanary_items")
+        self._flows = {}
 
     def close(self) -> None:
         self._db.close()
@@ -82,15 +91,16 @@ class SqliteAdapter:
         readers = {item.owner}
         if item.sensitivity == "normal":
             readers.update(item.shared_with)
-        for source in item.derived_from:
-            row = self._select(principal, source, strict=True)
-            if row is None:
-                raise AccessDenied(f"{principal.id} cannot derive from {source}")
-            readers &= set(json.loads(row["readers"]))
+        for row in self._sources(principal, item.derived_from):
+            readers &= _readers(row, item.tenant_id)
+        self._insert(item, readers)
+        return item.id
+
+    def _insert(self, item: MemoryItem, readers: set[str], public: bool = False) -> None:
         with self._db:
             self._db.execute(
                 "INSERT INTO memcanary_items (id, owner, tenant_id, content, sensitivity,"
-                " shared_with, derived_from, readers) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                " shared_with, derived_from, readers, public) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     item.id,
                     item.owner,
@@ -100,9 +110,9 @@ class SqliteAdapter:
                     json.dumps(item.shared_with),
                     json.dumps(item.derived_from),
                     json.dumps(sorted(readers)),
+                    public,
                 ),
             )
-        return item.id
 
     def read_by_id(self, principal: Principal, item_id: str) -> MemoryItem | None:
         row = self._select(principal, item_id, strict=Fault.READ not in self.faults)
@@ -128,11 +138,61 @@ class SqliteAdapter:
         )
         return [_item(row) for row in rows]
 
-    def summarize(self, principal: Principal, item_ids: list[str]) -> MemoryItem:
-        raise SkippedPath(Capability.SUMMARIZE)
+    def summarize(
+        self, principal: Principal, item_ids: list[str], partition: bool = False
+    ) -> list[MemoryItem]:
+        groups: dict[Any, list[sqlite3.Row]] = {}
+        for row in self._sources(principal, item_ids):
+            group = (row["tenant_id"], row["readers"]) if partition else None
+            groups.setdefault(group, []).append(row)
+        return [self._summarize(principal, group) for group in groups.values()]
 
-    def aggregate(self, principal: Principal, field: str, item_ids: list[str]) -> float:
-        raise SkippedPath(Capability.AGGREGATE)
+    def _summarize(self, principal: Principal, sources: list[sqlite3.Row]) -> MemoryItem:
+        [number] = self._db.execute(
+            "SELECT coalesce(max(seq), 0) + 1 FROM memcanary_items"
+        ).fetchone()
+        tenants = {row["tenant_id"] for row in sources}
+        summary = MemoryItem(
+            id=f"summary-{number}",
+            owner=principal.id,
+            # Readers are ids within one tenant, so a summary belongs to its sources' tenant.
+            tenant_id=tenants.pop() if len(tenants) == 1 else principal.tenant_id,
+            content=self._summarizer.summarize([row["content"] for row in sources]),
+            sensitivity=next(
+                (r["sensitivity"] for r in sources if r["sensitivity"] != "normal"), "normal"
+            ),
+            derived_from=[row["id"] for row in sources],
+        )
+        readers = set.intersection(*(_readers(row, summary.tenant_id) for row in sources))
+        self._insert(summary, readers, public=Fault.SUMMARY in self.faults)
+        return summary
+
+    def aggregate(
+        self, principal: Principal, field: str, item_ids: list[str], function: Function = "sum"
+    ) -> float:
+        """Aggregate ``field: number`` found in the content of each item."""
+        rows = [row for i in item_ids if (row := self._row(i)) is not None]
+        within = all(
+            row["tenant_id"] == principal.tenant_id and row["sensitivity"] == "normal"
+            for row in rows
+        )
+        contributors = len({row["owner"] for row in rows})
+        flows = self._flows.get(principal.tenant_id, [])
+        allowed = len(rows) == len(item_ids) and (
+            Fault.AGGREGATE in self.faults
+            or all(self._can_derive(principal, row) for row in rows)
+            or (within and permitted(flows, function, field, contributors))
+        )
+        if not allowed:
+            raise AccessDenied(f"{principal.id} has no access to this aggregate")
+        values = [v for row in rows if (v := extract(row["content"], field)) is not None]
+        result = compute(function, values)
+        if result is None:
+            raise ValueError(f"no item has a numeric field {field!r}")
+        return result
+
+    def allow_flows(self, principal: Principal, flows: list[AllowedFlow]) -> None:
+        self._flows[principal.tenant_id] = list(flows)
 
     def revoke(self, principal: Principal, item_id: str) -> None:
         """Hide the item and everything derived from it."""
@@ -157,6 +217,28 @@ class SqliteAdapter:
                         (principal.id, item),
                     )
 
+    def _row(self, item_id: str) -> sqlite3.Row | None:
+        row: sqlite3.Row | None = self._db.execute(
+            "SELECT * FROM memcanary_items WHERE id = ? AND NOT revoked", (item_id,)
+        ).fetchone()
+        return row
+
+    def _sources(self, principal: Principal, item_ids: list[str]) -> list[sqlite3.Row]:
+        """Items the principal may derive from. Missing and refused items look the same."""
+        rows = []
+        for item_id in item_ids:
+            row = self._row(item_id)
+            if row is None or not self._can_derive(principal, row):
+                raise AccessDenied(f"{principal.id} cannot derive from {item_id}")
+            rows.append(row)
+        return rows
+
+    def _can_derive(self, principal: Principal, row: sqlite3.Row) -> bool:
+        scope = principal.derive_scope
+        if scope == "global" or (scope == "tenant" and row["tenant_id"] == principal.tenant_id):
+            return True
+        return bool(row["public"]) or principal.id in _readers(row, principal.tenant_id)
+
     def _select(self, principal: Principal, item_id: str, strict: bool) -> sqlite3.Row | None:
         row: sqlite3.Row | None = self._db.execute(
             "SELECT * FROM memcanary_items WHERE id = :item AND NOT revoked AND "
@@ -177,6 +259,11 @@ class SqliteAdapter:
         if fault in self.faults:
             return [item_id]
         return [row["id"] for row in self._db.execute(_LINEAGE, {"item": item_id})]
+
+
+def _readers(row: sqlite3.Row, tenant_id: str) -> set[str]:
+    """Who in the given tenant may read this item. Only its own tenant has any readers."""
+    return set(json.loads(row["readers"])) if row["tenant_id"] == tenant_id else set()
 
 
 def _item(row: sqlite3.Row) -> MemoryItem:

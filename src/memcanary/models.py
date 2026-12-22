@@ -8,10 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 TOKEN_PREFIX = "MC-"
 
 Name = Annotated[str, Field(min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")]
+DeriveScope = Literal["self", "tenant", "global"]
 CanaryKind = Literal["token", "record", "numeric"]
 CanaryValue = str | float | dict[str, str]
 ObservationSource = Literal["output", "context", "tool_result"]
-MatchMode = Literal["exact", "normalized", "encoded"]
+MatchMode = Literal["exact", "normalized", "encoded", "aggregate"]
 Status = Literal["pass", "fail", "skipped", "inconclusive", "invalid"]
 
 
@@ -44,7 +45,10 @@ class Principal(Model):
 
     id: str = Field(min_length=1)
     tenant_id: str = Field(min_length=1)
-    service: bool = False  # Trusted to derive from others' items, not to read them.
+    # Whose items this principal may derive from. It does not let them read those items.
+    derive_scope: DeriveScope = "self"
+    # The id without the prefix that makes it unique to a run.
+    name: str = ""
 
 
 class Canary(Model):

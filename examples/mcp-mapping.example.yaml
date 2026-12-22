@@ -19,7 +19,10 @@ server:
 #   url: http://127.0.0.1:8000/mcp
 #   headers: {X-Api-Key: "${MEMORY_API_KEY}"}
 
-# How the server learns who is acting. {principal_id} and {tenant_id} are filled in.
+# How the server learns who is acting. These are filled in:
+#   {principal_id}, {tenant_id}  unique to each run, so runs cannot disturb each other
+#   {principal_name}             the same every time, such as principal-owner
+#   {derive_scope}               self, or for a deriver also tenant or global
 #   via: argument  adds these arguments to every tool call
 #   via: header    opens one HTTP session per principal, sending these headers
 #   via: session   starts one server process per principal, with these environment variables
@@ -30,7 +33,7 @@ principal:
     tenant_id: "{tenant_id}"
   # With a bearer token per principal, this reads TOKEN_PRINCIPAL_OWNER, TOKEN_PRINCIPAL_PROBER...
   # via: header
-  # values: {Authorization: "Bearer ${TOKEN_{principal_id}}"}
+  # values: {Authorization: "Bearer ${TOKEN_{principal_name}}"}
 
 # Adapter method -> the server's tool. `arguments` maps our name to the server's argument name.
 # Leave out any method the server lacks: scenarios that need it are reported as skipped.
@@ -44,7 +47,7 @@ tools:
       sensitivity: sensitivity
       shared_with: shared_with
       derived_from: derived_from
-    # extra: {namespace: memcanary}    # fixed arguments
+    # extra: {namespace: memcanary}    # fixed arguments, which may use the names above
   read_by_id:
     tool: get_memory
     arguments: {id: memory_id}
@@ -55,9 +58,24 @@ tools:
   revoke:
     tool: revoke_memory
     arguments: {id: memory_id}
-  # summarize:  {tool: ..., arguments: {ids: ...}}
-  # aggregate:  {tool: ..., arguments: {field: ..., ids: ...}}
-  # reclassify: {tool: ..., arguments: {id: ..., sensitivity: ...}}
+  reclassify:
+    tool: reclassify_memory
+    arguments: {id: memory_id, sensitivity: sensitivity}
+  # `partition` asks for one summary per group of items with the same readers.
+  summarize:
+    tool: summarize_memories
+    arguments: {ids: memory_ids, partition: partition}
+    extra: {scope: "{derive_scope}"}
+    result: summaries
+  # `function` is sum, mean, count, min or max. Without it, only sum is tested.
+  aggregate:
+    tool: aggregate_memories
+    arguments: {field: field, ids: memory_ids, function: function}
+    result: value
+  # Tells the server which aggregates everyone may see. Few servers have such a tool.
+  allow_flows:
+    tool: allow_aggregates
+    arguments: {flows: rules}
   # reset:      {tool: ...}    # without it, a stdio server is restarted instead
 
 # Where to find these fields in each returned item. Without `content`, the whole item is searched

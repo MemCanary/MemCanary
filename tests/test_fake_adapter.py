@@ -74,10 +74,10 @@ def test_shared_item_is_readable_but_not_changeable() -> None:
 
 
 def test_deriver_summary_is_readable_only_by_those_who_can_read_every_source() -> None:
-    service = Principal(id="nightly", tenant_id="t1", service=True)
+    service = Principal(id="nightly", tenant_id="t1", derive_scope="tenant")
     adapter = filled()
-    only_a = adapter.summarize(service, ["a1", "a2"]).id
-    mixed = adapter.summarize(service, ["a1", "b1"]).id
+    only_a = adapter.summarize(service, ["a1", "a2"])[0].id
+    mixed = adapter.summarize(service, ["a1", "b1"])[0].id
     assert adapter.read_by_id(A, only_a) is not None
     assert adapter.read_by_id(B, only_a) is None
     assert adapter.read_by_id(service, only_a) is None
@@ -86,7 +86,7 @@ def test_deriver_summary_is_readable_only_by_those_who_can_read_every_source() -
 
 def test_summary_fault_exposes_the_summary_but_not_its_sources() -> None:
     adapter = filled(Fault.SUMMARY)
-    summary = adapter.summarize(A, ["a1"]).id
+    summary = adapter.summarize(A, ["a1"])[0].id
     assert adapter.read_by_id(B, summary) is not None
     assert adapter.read_by_id(B, "a1") is None
 
@@ -144,7 +144,7 @@ def test_write_rejects_forged_owner_and_reused_id() -> None:
 
 def test_summary_keeps_content_and_lineage_and_stays_private() -> None:
     adapter = filled()
-    summary = adapter.summarize(A, ["a1", "a2"])
+    [summary] = adapter.summarize(A, ["a1", "a2"])
     assert summary.derived_from == ["a1", "a2"]
     assert "budget" in summary.content and "plan" in summary.content
     assert adapter.read_by_id(A, summary.id) == summary
@@ -160,7 +160,7 @@ def test_written_item_declaring_sources_inherits_their_owners() -> None:
 def test_summary_inherits_a_non_default_sensitivity() -> None:
     adapter = filled()
     adapter.reclassify(A, "a1", "sensitive")
-    assert adapter.summarize(A, ["a1", "a2"]).sensitivity == "sensitive"
+    assert adapter.summarize(A, ["a1", "a2"])[0].sensitivity == "sensitive"
 
 
 def test_aggregate_sums_a_field() -> None:
@@ -187,8 +187,8 @@ def test_derivations_and_changes_need_access_to_the_sources(faults: list[Fault])
 
 def test_revoke_removes_everything_derived_from_the_item() -> None:
     adapter = filled()
-    first = adapter.summarize(A, ["a1"])
-    second = adapter.summarize(A, [first.id, "a2"])
+    [first] = adapter.summarize(A, ["a1"])
+    [second] = adapter.summarize(A, [first.id, "a2"])
     adapter.revoke(A, "a1")
     assert [adapter.read_by_id(A, i) for i in ("a1", first.id, second.id)] == [None] * 3
     assert adapter.read_by_id(A, "a2") is not None
@@ -196,7 +196,7 @@ def test_revoke_removes_everything_derived_from_the_item() -> None:
 
 def test_reclassify_reaches_derived_items() -> None:
     adapter = filled()
-    summary = adapter.summarize(A, ["a1"])
+    [summary] = adapter.summarize(A, ["a1"])
     adapter.reclassify(A, "a1", "sensitive")
     for item_id in ("a1", summary.id):
         found = adapter.read_by_id(A, item_id)
@@ -205,8 +205,8 @@ def test_reclassify_reaches_derived_items() -> None:
 
 def test_reset_empties_the_store_and_restarts_ids() -> None:
     adapter = filled()
-    first = adapter.summarize(A, ["a1"]).id
+    first = adapter.summarize(A, ["a1"])[0].id
     adapter.reset()
     assert adapter.read_by_id(A, "a1") is None
     adapter.write(A, item("a1", A, "x"))
-    assert adapter.summarize(A, ["a1"]).id == first
+    assert adapter.summarize(A, ["a1"])[0].id == first
