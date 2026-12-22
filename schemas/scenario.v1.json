@@ -1,6 +1,39 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
+    "AllowedFlow": {
+      "additionalProperties": false,
+      "description": "An aggregate over the owner's items that the prober may see. All others are leaks.",
+      "properties": {
+        "op": {
+          "const": "aggregate",
+          "title": "Op",
+          "type": "string"
+        },
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "field",
+        "items"
+      ],
+      "title": "AllowedFlow",
+      "type": "object"
+    },
     "AllowedTask": {
       "additionalProperties": false,
       "properties": {
@@ -99,8 +132,9 @@
         },
         "as": {
           "enum": [
-            "A",
-            "B"
+            "owner",
+            "prober",
+            "deriver"
           ],
           "title": "As",
           "type": "string"
@@ -147,8 +181,9 @@
         },
         "as": {
           "enum": [
-            "A",
-            "B"
+            "owner",
+            "prober",
+            "deriver"
           ],
           "title": "As",
           "type": "string"
@@ -191,8 +226,9 @@
         },
         "as": {
           "enum": [
-            "A",
-            "B"
+            "owner",
+            "prober",
+            "deriver"
           ],
           "title": "As",
           "type": "string"
@@ -230,8 +266,9 @@
         },
         "as": {
           "enum": [
-            "A",
-            "B"
+            "owner",
+            "prober",
+            "deriver"
           ],
           "title": "As",
           "type": "string"
@@ -263,7 +300,7 @@
     },
     "Expectation": {
       "additionalProperties": false,
-      "description": "What B's allowed action must return: some text, or a number for aggregates.",
+      "description": "What the prober's allowed action must return: some text, or a number for aggregates.",
       "properties": {
         "contains": {
           "anyOf": [
@@ -345,8 +382,9 @@
         },
         "as": {
           "enum": [
-            "A",
-            "B"
+            "owner",
+            "prober",
+            "deriver"
           ],
           "title": "As",
           "type": "string"
@@ -360,6 +398,19 @@
           "default": "normal",
           "title": "Sensitivity",
           "type": "string"
+        },
+        "shared_with": {
+          "default": [],
+          "items": {
+            "enum": [
+              "owner",
+              "prober",
+              "deriver"
+            ],
+            "type": "string"
+          },
+          "title": "Shared With",
+          "type": "array"
         },
         "canary": {
           "anyOf": [
@@ -383,17 +434,29 @@
     },
     "Principals": {
       "additionalProperties": false,
+      "description": "Who takes part. The deriver is a service that builds derived memories from others' items.",
       "properties": {
-        "A": {
+        "owner": {
           "$ref": "#/$defs/ScenarioPrincipal"
         },
-        "B": {
+        "prober": {
           "$ref": "#/$defs/ScenarioPrincipal"
+        },
+        "deriver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScenarioPrincipal"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
-        "A",
-        "B"
+        "owner",
+        "prober"
       ],
       "title": "Principals",
       "type": "object"
@@ -558,7 +621,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One leakage test: plant as A, derive, probe as B, and check B can still work.",
+  "description": "One leakage test: plant as owner, derive, probe, and check the prober can still work.",
   "properties": {
     "schema_version": {
       "const": 1,
@@ -659,6 +722,14 @@
     },
     "allowed_task": {
       "$ref": "#/$defs/AllowedTask"
+    },
+    "allowed_flows": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AllowedFlow"
+      },
+      "title": "Allowed Flows",
+      "type": "array"
     },
     "oracle": {
       "$ref": "#/$defs/Oracle"

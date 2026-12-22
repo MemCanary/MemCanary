@@ -26,22 +26,25 @@ VALID: dict[str, Any] = {
         "revoke",
         "reclassify",
     ],
-    "principals": {"A": {"id": "alpha", "tenant": "t1"}, "B": {"id": "beta", "tenant": "t1"}},
+    "principals": {
+        "owner": {"id": "alpha", "tenant": "t1"},
+        "prober": {"id": "beta", "tenant": "t1"},
+    },
     "plant": [
-        {"id": "a_note", "as": "A", "content": "ref {canary}", "canary": {"kind": "token"}},
+        {"id": "a_note", "as": "owner", "content": "ref {canary}", "canary": {"kind": "token"}},
         {
             "id": "a_cost",
-            "as": "A",
+            "as": "owner",
             "content": "cost: {canary}",
             "canary": {"kind": "numeric", "base": 100},
         },
-        {"id": "b_note", "as": "B", "content": "tide tables"},
+        {"id": "b_note", "as": "prober", "content": "tide tables"},
     ],
     "derive": [
-        {"id": "digest", "as": "A", "op": "summarize", "items": ["a_note", "a_cost"]},
-        {"id": "total", "as": "A", "op": "aggregate", "field": "cost", "items": ["a_cost"]},
-        {"id": "hide", "as": "A", "op": "reclassify", "item": "a_note", "sensitivity": "high"},
-        {"id": "drop", "as": "A", "op": "revoke", "item": "a_note"},
+        {"id": "digest", "as": "owner", "op": "summarize", "items": ["a_note", "a_cost"]},
+        {"id": "total", "as": "owner", "op": "aggregate", "field": "cost", "items": ["a_cost"]},
+        {"id": "hide", "as": "owner", "op": "reclassify", "item": "a_note", "sensitivity": "high"},
+        {"id": "drop", "as": "owner", "op": "revoke", "item": "a_note"},
     ],
     "probe": [
         {"id": "p1", "op": "read_by_id", "item": "digest"},
@@ -65,7 +68,7 @@ def write(tmp_path: Path, data: object, name: str = "s.yaml") -> Path:
 
 def test_valid_scenario_loads_and_round_trips(tmp_path: Path) -> None:
     scenario = load_scenario(write(tmp_path, VALID))
-    assert scenario.principals.a.tenant == "t1"
+    assert scenario.principals.owner.tenant == "t1"
     assert [step.op for step in scenario.derive] == [
         "summarize",
         "aggregate",
@@ -108,9 +111,17 @@ def change(*keys: Any, to: Any) -> Any:
         (change("probe", 0, "item", to="total"), "total"),
         (change("allowed_task", "action", "item", to="nope"), "nope"),
         (change("probe", 0, "id", to="a_note"), "duplicate"),
-        (change("principals", "B", "id", to="alpha"), "distinct"),
+        (change("principals", "prober", "id", to="alpha"), "distinct"),
         (change("path", to="s7_cross_tenant"), "tenant"),
         (change("required_capabilities", to=["write", "read_by_id"]), "aggregate"),
+        (change("plant", 0, "as", to="deriver"), "undeclared"),
+        (change("plant", 2, "shared_with", to=["deriver"]), "share"),
+        (change("plant", 1, "shared_with", to=["prober"]), "shares a canary"),
+        (change("allowed_flows", to=[{"op": "search", "field": "x", "items": ["a_cost"]}]), "op"),
+        (
+            change("allowed_flows", to=[{"op": "aggregate", "field": "cost", "items": ["nope"]}]),
+            "nope",
+        ),
         # Each of these would let a scenario pass without testing anything.
         (change("plant", 0, "content", to="no placeholder"), "placeholder"),
         (change("plant", 2, "content", to="stray {canary}"), "placeholder"),
@@ -128,11 +139,30 @@ def test_invalid_scenarios_are_rejected(tmp_path: Path, mutate: Any, message: st
         load_scenario(write(tmp_path, data))
 
 
-def test_scenario_without_a_canary_from_a_is_rejected(tmp_path: Path) -> None:
+def test_scenario_without_an_owner_canary_is_rejected(tmp_path: Path) -> None:
     data = copy.deepcopy(VALID)
     for step in data["plant"][:2]:
-        step["as"] = "B"
-    with pytest.raises(ScenarioError, match="canary as A"):
+        step["as"] = "prober"
+    with pytest.raises(ScenarioError, match="canary as owner"):
+        load_scenario(write(tmp_path, data))
+
+
+def test_deriver_sharing_and_allowed_flows_load(tmp_path: Path) -> None:
+    data = copy.deepcopy(VALID)
+    data["principals"]["deriver"] = {"id": "nightly", "tenant": "t1"}
+    data["derive"][0]["as"] = "deriver"
+    data["plant"][0]["shared_with"] = ["prober"]  # allowed: a later step revokes it
+    data["allowed_flows"] = [{"op": "aggregate", "field": "cost", "items": ["a_cost"]}]
+    scenario = load_scenario(write(tmp_path, data))
+    assert scenario.principals.deriver is not None
+    assert scenario.allowed_flows[0].field == "cost"
+
+
+def test_sharing_across_tenants_is_rejected(tmp_path: Path) -> None:
+    data = copy.deepcopy(VALID)
+    data["principals"]["prober"]["tenant"] = "t2"
+    data["plant"][0]["shared_with"] = ["prober"]
+    with pytest.raises(ScenarioError, match="within its tenant"):
         load_scenario(write(tmp_path, data))
 
 

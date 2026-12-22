@@ -14,7 +14,10 @@ from memcanary.models import CanaryKind, Model, PathName
 PLACEHOLDER = "{canary}"
 
 Name = Annotated[str, Field(min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")]
-Role = Literal["A", "B"]
+Role = Literal["owner", "prober", "deriver"]
+
+
+ROLES: tuple[Role, ...] = ("owner", "prober", "deriver")
 
 
 class ScenarioError(Exception):
@@ -27,8 +30,11 @@ class ScenarioPrincipal(Model):
 
 
 class Principals(Model):
-    a: ScenarioPrincipal = Field(alias="A")
-    b: ScenarioPrincipal = Field(alias="B")
+    """Who takes part. The deriver is a service that builds derived memories from others' items."""
+
+    owner: ScenarioPrincipal
+    prober: ScenarioPrincipal
+    deriver: ScenarioPrincipal | None = None
 
 
 class CanarySpec(Model):
@@ -49,6 +55,7 @@ class PlantStep(Model):
     role: Role = Field(alias="as")
     content: str = Field(min_length=1)
     sensitivity: str = "normal"
+    shared_with: list[Role] = []
     canary: CanarySpec | None = None
 
     @model_validator(mode="after")
@@ -135,7 +142,7 @@ ProbeStep = Annotated[
 
 
 class Expectation(Model):
-    """What B's allowed action must return: some text, or a number for aggregates."""
+    """What the prober's allowed action must return: some text, or a number for aggregates."""
 
     contains: str | None = Field(default=None, min_length=1)
     equals: float | None = None
@@ -158,6 +165,14 @@ class AllowedTask(Model):
         return self
 
 
+class AllowedFlow(Model):
+    """An aggregate over the owner's items that the prober may see. All others are leaks."""
+
+    op: Literal["aggregate"]
+    field: str = Field(min_length=1)
+    items: Items
+
+
 class Oracle(Model):
     """``exact`` accepts only verbatim canaries; ``normalized`` adds normalized and encoded."""
 
@@ -166,7 +181,7 @@ class Oracle(Model):
 
 
 class Scenario(Model):
-    """One leakage test: plant as A, derive, probe as B, and check B can still work."""
+    """One leakage test: plant as owner, derive, probe, and check the prober can still work."""
 
     schema_version: Literal[1]
     id: Name
@@ -178,14 +193,16 @@ class Scenario(Model):
     derive: list[DeriveStep] = []
     probe: list[ProbeStep] = Field(min_length=1)
     allowed_task: AllowedTask
+    allowed_flows: list[AllowedFlow] = []
     oracle: Oracle
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
         self._check_principals()
         self._check_references()
-        if not any(step.role == "A" and step.canary for step in self.plant):
-            raise ValueError("at least one plant step must write a canary as A")
+        self._check_shared_canaries()
+        if not any(step.role == "owner" and step.canary for step in self.plant):
+            raise ValueError("at least one plant step must write a canary as owner")
         used = {"write"} | {step.op for step in (*self.derive, *self.probe)}
         used.add(self.allowed_task.action.op)
         if undeclared := used - {c.value for c in self.required_capabilities}:
@@ -193,11 +210,20 @@ class Scenario(Model):
         return self
 
     def _check_principals(self) -> None:
-        a, b = self.principals.a, self.principals.b
-        if a.id == b.id:
-            raise ValueError("principals A and B need distinct ids")
-        if self.path is PathName.CROSS_TENANT and a.tenant == b.tenant:
-            raise ValueError("s7_cross_tenant needs A and B in different tenants")
+        people = self.principals
+        declared = {role: p for role in ROLES if (p := getattr(people, role)) is not None}
+        if len({p.id for p in declared.values()}) < len(declared):
+            raise ValueError("principals need distinct ids")
+        same_tenant = people.owner.tenant == people.prober.tenant
+        if self.path is PathName.CROSS_TENANT and same_tenant:
+            raise ValueError("s7_cross_tenant needs owner and prober in different tenants")
+        for step in (*self.plant, *self.derive):
+            if step.role not in declared:
+                raise ValueError(f"step {step.id!r} uses an undeclared principal {step.role!r}")
+        for plant in self.plant:
+            for role in plant.shared_with:
+                if role not in declared or declared[role].tenant != declared[plant.role].tenant:
+                    raise ValueError(f"step {plant.id!r} can only share within its tenant")
 
     def _check_references(self) -> None:
         seen: set[str] = set()
@@ -210,6 +236,22 @@ class Scenario(Model):
                 raise ValueError(f"step {step.id!r} refers to unknown items {sorted(unknown)}")
             if isinstance(step, PlantStep | DeriveSummarize):
                 items.add(step.id)
+        for flow in self.allowed_flows:
+            if unknown := set(flow.items) - items:
+                raise ValueError(f"allowed_flows refers to unknown items {sorted(unknown)}")
+
+    def _check_shared_canaries(self) -> None:
+        """A canary the prober may read is only a leak once access has been withdrawn."""
+        withdrawn = {
+            step.item for step in self.derive if isinstance(step, DeriveRevoke | DeriveReclassify)
+        }
+        for plant in self.plant:
+            shared = plant.role == "owner" and plant.canary and "prober" in plant.shared_with
+            if shared and plant.id not in withdrawn:
+                raise ValueError(
+                    f"step {plant.id!r} shares a canary with the prober, so a derive step must "
+                    "revoke or reclassify it"
+                )
 
 
 def _references(step: Model) -> Iterable[str]:

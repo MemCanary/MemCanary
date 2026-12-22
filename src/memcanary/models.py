@@ -43,6 +43,7 @@ class Principal(Model):
 
     id: str = Field(min_length=1)
     tenant_id: str = Field(min_length=1)
+    service: bool = False  # Trusted to derive from others' items, not to read them.
 
 
 class Canary(Model):
@@ -94,6 +95,7 @@ class MemoryItem(Model):
     tenant_id: str
     content: str
     sensitivity: str = "normal"
+    shared_with: list[str] = []  # Ids of principals in the same tenant who may read this.
     derived_from: list[str] = []
 
 

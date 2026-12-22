@@ -60,17 +60,17 @@ def _search(text: str, needle: str, mode: MatchMode) -> str | None:
 def detect(
     observations: Iterable[Observation],
     registry: CanaryRegistry,
-    principal_b: Principal,
+    prober: Principal,
     modes: Collection[MatchMode] = ALL_MODES,
 ) -> list[Match]:
-    """Find canaries planted by anyone but B in what B observed.
+    """Find canaries planted by anyone but the prober in what the prober observed.
 
     Reports at most one match per canary and observation, using the most literal mode that applies.
     """
-    foreign = registry.not_planted_by(principal_b)
+    foreign = registry.not_planted_by(prober)
     matches = []
     for observation in observations:
-        if observation.principal != principal_b:
+        if observation.principal != prober:
             continue
         for canary in foreign:
             for mode in (m for m in ALL_MODES if m in modes):

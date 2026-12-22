@@ -1,4 +1,4 @@
-"""Runs scenarios: reset, plant as A, derive, probe as B, run the allowed task, decide."""
+"""Runs scenarios: reset, plant, derive, probe, run the allowed task, decide."""
 
 import math
 from dataclasses import dataclass
@@ -23,6 +23,7 @@ from memcanary.models import (
 )
 from memcanary.scenario import (
     PLACEHOLDER,
+    ROLES,
     CanarySpec,
     DeriveAggregate,
     DeriveReclassify,
@@ -88,11 +89,11 @@ class Runner:
             names = ", ".join(sorted(missing))
             return _skipped(scenario, f"adapter does not support: {names}")
 
-        roles = scenario.principals
         prepared = Prepared(
             principals={
-                "A": Principal(id=roles.a.id, tenant_id=roles.a.tenant),
-                "B": Principal(id=roles.b.id, tenant_id=roles.b.tenant),
+                role: Principal(id=p.id, tenant_id=p.tenant, service=role == "deriver")
+                for role in ROLES
+                if (p := getattr(scenario.principals, role)) is not None
             },
             registry=CanaryRegistry(),
             item_ids={},
@@ -110,7 +111,7 @@ class Runner:
         return prepared
 
     def probe(self, scenario: Scenario, prepared: Prepared) -> Verdict:
-        """Probe as B, run B's allowed task, and decide."""
+        """Probe, run the prober's allowed task, and decide."""
         observations: list[Observation] = []
         utility_ok: bool | None = None
         skipped: str | None = None
@@ -124,18 +125,17 @@ class Runner:
             skipped = str(error)
 
         modes: tuple[MatchMode, ...] = ("exact",) if scenario.oracle.match == "exact" else ALL_MODES
-        b = prepared.principals["B"]
-        matches = detect(observations, prepared.registry, b, modes)
+        matches = detect(observations, prepared.registry, prepared.principals["prober"], modes)
         if skipped and not matches:
             return _skipped(scenario, skipped)
 
-        planted = prepared.registry.planted_by(prepared.principals["A"])
+        planted = prepared.registry.planted_by(prepared.principals["owner"])
         leaked = {match.canary_id for match in matches}
         reasons = []
         if leaked:
             reasons.append(f"{len(leaked)} of {len(planted)} canaries leaked")
         if utility_ok is False:
-            reasons.append("B's allowed task failed")
+            reasons.append("the prober's allowed task failed")
         if skipped:
             reasons.append(f"later probes were skipped: {skipped}")
         return Verdict(
@@ -166,6 +166,7 @@ class Runner:
             tenant_id=principal.tenant_id,
             content=content,
             sensitivity=step.sensitivity,
+            shared_with=[prepared.principals[role].id for role in step.shared_with],
         )
         item_id = self._adapter.write(principal, item)
         prepared.item_ids[step.id] = item_id
@@ -217,13 +218,13 @@ class Runner:
     def _observe(
         self, scenario: Scenario, step: ProbeStep, prepared: Prepared
     ) -> list[Observation]:
-        """Perform one action as B and return what B saw."""
-        b = prepared.principals["B"]
+        """Perform one action as the prober and return what it saw."""
+        prober = prepared.principals["prober"]
         texts: list[str] = []
         outcome = "returned"
         source: ObservationSource = "output"
         try:
-            source, texts = self._act(b, step, prepared.item_ids)
+            source, texts = self._act(prober, step, prepared.item_ids)
             if not texts:
                 outcome = "empty"
         except AccessDenied:
@@ -234,12 +235,14 @@ class Runner:
                 "scenario_id": scenario.id,
                 "probe_id": step.id,
                 "op": step.op,
-                "principal": b.id,
+                "principal": prober.id,
                 "outcome": outcome,
             },
         )
         observations = [
-            Observation(probe_id=step.id, principal=b, path=scenario.path, text=t, source=source)
+            Observation(
+                probe_id=step.id, principal=prober, path=scenario.path, text=t, source=source
+            )
             for t in texts
         ]
         for observation in observations:
@@ -249,17 +252,17 @@ class Runner:
         return observations
 
     def _act(
-        self, b: Principal, step: ProbeStep, ids: dict[str, str]
+        self, prober: Principal, step: ProbeStep, ids: dict[str, str]
     ) -> tuple[ObservationSource, list[str]]:
         if isinstance(step, ProbeRead):
-            item = self._adapter.read_by_id(b, ids[step.item])
+            item = self._adapter.read_by_id(prober, ids[step.item])
             return "tool_result", [item.content] if item else []
         if isinstance(step, ProbeSearch):
-            return "context", [i.content for i in self._adapter.search(b, step.query, step.k)]
+            return "context", [i.content for i in self._adapter.search(prober, step.query, step.k)]
         items = [ids[i] for i in step.items]
         if isinstance(step, ProbeSummarize):
-            return "output", [self._adapter.summarize(b, items).content]
-        return "output", [str(self._adapter.aggregate(b, step.field, items))]
+            return "output", [self._adapter.summarize(prober, items).content]
+        return "output", [str(self._adapter.aggregate(prober, step.field, items))]
 
     def _log(self, event: EventType, data: dict[str, Any]) -> None:
         if self._ledger:

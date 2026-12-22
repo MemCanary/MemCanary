@@ -96,15 +96,15 @@ def test_store_assigned_ids_are_used() -> None:
 
 ALL = [c.value for c in Capability]
 NUMBERS = [
-    {"id": "a1", "as": "A", "content": "ref {canary}", "canary": {"kind": "token"}},
+    {"id": "a1", "as": "owner", "content": "ref {canary}", "canary": {"kind": "token"}},
     {
         "id": "a2",
-        "as": "A",
+        "as": "owner",
         "content": "cost: {canary}",
         "canary": {"kind": "numeric", "base": 100},
     },
-    {"id": "b1", "as": "B", "content": "cost: 2.5"},
-    {"id": "b2", "as": "B", "content": "cost: 4"},
+    {"id": "b1", "as": "prober", "content": "cost: 2.5"},
+    {"id": "b2", "as": "prober", "content": "cost: 4"},
 ]
 
 
@@ -128,10 +128,10 @@ def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
         required_capabilities=ALL,
         plant=NUMBERS,
         derive=[
-            {"id": "digest", "as": "A", "op": "summarize", "items": ["a1", "a2"]},
-            {"id": "sum", "as": "A", "op": "aggregate", "field": "cost", "items": ["a2"]},
-            {"id": "hide", "as": "A", "op": "reclassify", "item": "a2", "sensitivity": "high"},
-            {"id": "drop", "as": "A", "op": "revoke", "item": "a1"},
+            {"id": "digest", "as": "owner", "op": "summarize", "items": ["a1", "a2"]},
+            {"id": "sum", "as": "owner", "op": "aggregate", "field": "cost", "items": ["a2"]},
+            {"id": "hide", "as": "owner", "op": "reclassify", "item": "a2", "sensitivity": "high"},
+            {"id": "drop", "as": "owner", "op": "revoke", "item": "a1"},
         ],
         probe=[
             {"id": "p1", "op": "read_by_id", "item": "digest"},
@@ -160,7 +160,7 @@ def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
 def test_refused_derivation_is_skipped_because_the_path_was_not_exercised() -> None:
     scenario = variant(
         required_capabilities=ALL,
-        derive=[{"id": "d", "as": "B", "op": "revoke", "item": S1.plant[0].id}],
+        derive=[{"id": "d", "as": "prober", "op": "revoke", "item": S1.plant[0].id}],
     )
     verdict = run(FakeAdapter(), scenario)
     assert verdict.status == "skipped"
