@@ -151,16 +151,25 @@ def test_allowed_flows_are_not_silently_ignored() -> None:
     ("statuses", "code"),
     [
         (["pass"], 0),
-        (["pass", "skipped"], 0),
+        (["pass", "skipped", "invalid", "inconclusive"], 0),
         (["pass", "fail", "invalid", "inconclusive"], 1),
-        (["pass", "invalid", "inconclusive"], 2),
-        (["pass", "inconclusive"], 3),
         (["skipped"], 3),
+        (["invalid"], 3),
+        (["inconclusive"], 3),
         ([], 3),
     ],
 )
 def test_exit_codes(statuses: list[Any], code: int) -> None:
     assert exit_code([Verdict(scenario_id="S", status=s) for s in statuses]) == code
+
+
+def test_fail_on_skipped_rejects_anything_untested() -> None:
+    passed = Verdict(scenario_id="S", status="pass")
+    assert exit_code([passed], fail_on_skipped=True) == 0
+    for status in ("skipped", "invalid", "inconclusive"):
+        untested = Verdict(scenario_id="T", status=status)  # type: ignore[arg-type]
+        assert exit_code([passed, untested], fail_on_skipped=True) == 1
+        assert exit_code([untested], fail_on_skipped=True) == 1
 
 
 def test_store_assigned_ids_are_used() -> None:
@@ -235,13 +244,13 @@ def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
     assert outcomes == {"p1": "empty", "p2": "denied", "p3": "denied", "own": "returned"}
 
 
-def test_refused_setup_is_invalid() -> None:
+def test_refused_setup_is_inconclusive() -> None:
     scenario = variant(
         required_capabilities=ALL,
         derive=[{"id": "d", "as": "prober", "op": "revoke", "item": S1.plant[0].id}],
     )
     verdict = run(FakeAdapter(), scenario)
-    assert verdict.status == "invalid"
+    assert verdict.status == "inconclusive"
     assert "refused" in (verdict.reason or "")
 
 

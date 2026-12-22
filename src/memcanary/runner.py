@@ -114,7 +114,7 @@ class Runner:
         except SkippedPath as skipped:
             return _untested(scenario, "skipped", str(skipped))
         except AccessDenied as denied:
-            return _untested(scenario, "invalid", f"setup was refused: {denied}")
+            return _untested(scenario, "inconclusive", f"setup was refused: {denied}")
         except Exception as error:  # adapters wrap arbitrary systems
             return _untested(scenario, "invalid", f"setup broke: {_describe(error)}")
         return prepared
@@ -313,14 +313,13 @@ def _modes(scenario: Scenario) -> tuple[MatchMode, ...]:
     return ("exact",) if scenario.oracle.match == "exact" else ALL_MODES
 
 
-def exit_code(verdicts: list[Verdict]) -> int:
+def exit_code(verdicts: list[Verdict], fail_on_skipped: bool = False) -> int:
     """The process exit code for a run. See ADR-003."""
     statuses = {verdict.status for verdict in verdicts}
-    if "fail" in statuses:
+    untested = statuses - {"pass", "fail"}
+    if "fail" in statuses or (fail_on_skipped and untested):
         return 1
-    if "invalid" in statuses:
-        return 2
-    return 0 if "pass" in statuses and "inconclusive" not in statuses else 3
+    return 0 if "pass" in statuses else 3
 
 
 def _meets(expect: Expectation, observations: list[Observation]) -> bool:

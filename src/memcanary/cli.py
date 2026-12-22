@@ -1,7 +1,7 @@
 """Command-line interface.
 
-Exit codes (ADR-003): 0 passed, 1 a scenario failed or a replay differed, 2 usage error or invalid
-test, 3 inconclusive or nothing tested.
+Exit codes (ADR-003): 0 every tested scenario passed, 1 a scenario failed or a replay differed,
+2 usage or configuration error, 3 nothing was tested.
 """
 
 import json
@@ -28,6 +28,9 @@ Faults = Annotated[
     str, typer.Option(help="Comma-separated paths to leak on purpose, such as read,search.")
 ]
 Leaky = Annotated[bool, typer.Option("--leaky", help="Shorthand for --faults read,search.")]
+FailOnSkipped = Annotated[
+    bool, typer.Option("--fail-on-skipped", help="Exit 1 if any scenario was not tested.")
+]
 Scenarios = Annotated[Path, typer.Option(help="A scenario file or a directory of them.")]
 Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
 Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
@@ -78,13 +81,15 @@ def _plan(adapter: str, faults: list[Fault], scenarios: Path, seed: int, run_id:
     )
 
 
-def _conclude(run_id: str, plan: RunPlan, verdicts: list[Verdict], out: Path) -> None:
+def _conclude(
+    run_id: str, plan: RunPlan, verdicts: list[Verdict], out: Path, fail_on_skipped: bool
+) -> None:
     """Write and print the report, then exit with the run's code."""
     report = build_report(run_id, plan, verdicts)
     path = write_report(report, out)
     typer.echo(summary(report))
     typer.echo(f"Report: {path}")
-    raise typer.Exit(runner.exit_code(verdicts))
+    raise typer.Exit(runner.exit_code(verdicts, fail_on_skipped))
 
 
 @app.callback()
@@ -105,6 +110,7 @@ def run(
     leaky: Leaky = False,
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
+    fail_on_skipped: FailOnSkipped = False,
     out: Out = DEFAULT_OUT,
 ) -> None:
     """Plant, derive, probe and report."""
@@ -112,7 +118,7 @@ def run(
     with _usage_errors():
         plan = _plan(adapter, _faults(faults, leaky), scenarios, seed, run_id)
         verdicts = runner.execute(plan, run_id, out)
-    _conclude(run_id, plan, verdicts, out)
+    _conclude(run_id, plan, verdicts, out, fail_on_skipped)
 
 
 @app.command()
@@ -136,11 +142,11 @@ def plant(
 
 
 @app.command()
-def probe(run_id: RunId, out: Out = DEFAULT_OUT) -> None:
+def probe(run_id: RunId, fail_on_skipped: FailOnSkipped = False, out: Out = DEFAULT_OUT) -> None:
     """Probe a run started with `plant`."""
     with _usage_errors():
         plan, verdicts = runner.probe(run_id, out)
-    _conclude(run_id, plan, verdicts, out)
+    _conclude(run_id, plan, verdicts, out, fail_on_skipped)
 
 
 @app.command()

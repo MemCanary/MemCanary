@@ -23,7 +23,9 @@ uv run memcanary replay <run_id>                                                
 
 A passing report shows only that the tested paths did not leak the planted canaries on that adapter and
 configuration. See the [threat model](docs/threat-model.md) for what is out of scope, and
-[ADR-003](docs/adr/ADR-003-statuses-and-exit-codes.md) for statuses and exit codes.
+[ADR-003](docs/adr/ADR-003-statuses-and-exit-codes.md) for statuses and exit codes: 0 every tested
+scenario passed, 1 something failed, 2 wrong usage, 3 nothing was tested. Add `--fail-on-skipped` to treat
+untested scenarios as failures.
 
 ## License
 

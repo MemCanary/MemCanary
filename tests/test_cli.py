@@ -74,6 +74,20 @@ def test_replay_that_differs_exits_1(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "DIFFERENT" in output
 
 
+def test_nothing_tested_exits_3_and_bad_flags_exit_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = ["run", "--scenarios", str(SCENARIOS)]
+    monkeypatch.setattr(FakeAdapter, "capabilities", lambda _: set())
+    assert invoke(tmp_path, *run)[0] == 3  # all skipped
+    assert invoke(tmp_path, *run, "--fail-on-skipped")[0] == 1
+    monkeypatch.undo()
+    monkeypatch.setattr(FakeAdapter, "read_by_id", lambda *_: None)
+    exit_code, output = invoke(tmp_path, *run)
+    assert exit_code == 3 and "INVALID" in output
+    assert invoke(tmp_path, *run, "--no-such-flag")[0] == 2
+
+
 def test_usage_errors_exit_2(tmp_path: Path) -> None:
     scenarios = ["--scenarios", str(SCENARIOS)]
     for args in (
