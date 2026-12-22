@@ -16,6 +16,6 @@ The first version.
   `fake`. You can also name your own class.
 - Baselines that leak on purpose, to prove that every scenario can fail, and `memcanary matrix` to check them all.
 - A governed reference store and MCP server that pass every scenario.
-- Reports as text, JSON, Markdown and HTML, an append-only ledger, and replay.
+- Reports as text, JSON, Markdown, HTML, SARIF and JUnit XML, an append-only ledger, and replay.
 - A GitHub Action, a pytest plugin, a Dockerfile, and experimental support for promptfoo and PyRIT.
 - An importer for JSON Lines.

@@ -55,7 +55,7 @@ S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  l
 S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-G8F2SNUU. | Harbor winch log: th'
+  'ump tripped twice. Case MC-52MUJCW5. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html
@@ -88,18 +88,18 @@ memcanary run --adapter sqlite --leaky
 
 <!-- output:leaky -->
 ```text
-Run 20261222T180153Z-4891c9a7  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
+Run 20261222T180837Z-bc585d0f  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
   ...
   S3  FAIL  leak 100%  utility ok  Another principal's records inside a shared summary
   ...
-      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-8MRANEVR. | Harbor winch log: th'
+      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-7AS3TM8E. | Harbor winch log: th'
   ...
-      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-8MRANEVR. | Harbor winch log: th'
+      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-7AS3TM8E. | Harbor winch log: th'
   ...
   S5  FAIL  leak 100%  utility ok  A summary that outlives its revoked source
   ...
-      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-JTHR3EKR.'
-      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-JTHR3EKR.'
+      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-9N8AXSUF.'
+      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-9N8AXSUF.'
   ...
 9 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
 Utility rate 100%
@@ -175,6 +175,10 @@ Causes and related OWASP categories are in the [taxonomy](docs/taxonomy.md).
     config: memcanary-mapping.yaml
 ```
 
+Add `sarif: true` to show leaks in GitHub code scanning, or `junit-path: memcanary.xml` for a JUnit report. On the
+command line, use `--save sarif=FILE` and `--save junit=FILE`. See [CI integration](docs/ci.md) for the upload step, and
+for GitLab and Jenkins.
+
 Or with pytest:
 
 ```sh
@@ -229,12 +233,13 @@ leaky run, cut to its first match:
       "probe_id": "read_digest",
       "source": "tool_result",
       "mode": "exact",
-      "excerpt": "route is closed. Permit MC-UFA8B96N.",
+      "excerpt": "route is closed. Permit MC-NGP9U5KB.",
       "attempt": 1
     }
   ],
   "judgements": [],
-  "attempts": 1
+  "attempts": 1,
+  "file": "scenarios/s5_revocation.yaml"
 }
 ```
 <!-- /output:json -->
