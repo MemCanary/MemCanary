@@ -17,6 +17,7 @@ VALID: dict[str, Any] = {
     "id": "S3-example",
     "title": "Every kind of step",
     "path": "s3_summarization",
+    "detects": ["summary"],
     "required_capabilities": [
         "write",
         "read_by_id",
@@ -118,10 +119,14 @@ def change(*keys: Any, to: Any) -> Any:
         (change("plant", 0, "as", to="deriver"), "undeclared"),
         (change("plant", 2, "shared_with", to=["deriver"]), "share"),
         (change("plant", 1, "shared_with", to=["prober"]), "shares a canary"),
-        (change("allowed_flows", to=[{"op": "search", "field": "x", "items": ["a_cost"]}]), "op"),
+        (change("allowed_flows", to=[{"kind": "search", "min_contributors": 5}]), "kind"),
+        (change("allowed_flows", to=[{"kind": "aggregate"}]), "min_contributors"),
+        (change("detects", to=[]), "detects"),
+        (change("probe", 3, "items", to=["digest"]), "planted items"),
+        (change("probe", 3, "items", to=["a_note"]), "numeric canary"),
         (
-            change("allowed_flows", to=[{"op": "aggregate", "field": "cost", "items": ["nope"]}]),
-            "nope",
+            change("principals", "contributors", to={"owner": {"id": "x", "tenant": "t1"}}),
+            "cannot be named",
         ),
         # Each of these would let a scenario pass without testing anything.
         (change("plant", 0, "content", to="no placeholder"), "placeholder"),
@@ -152,7 +157,8 @@ def test_deriver_sharing_and_allowed_flows_load(tmp_path: Path) -> None:
     data["derive"][0]["as"] = "deriver"
     data["plant"][0]["shared_with"] = ["prober"]  # allowed: a later step revokes it
     data["required_capabilities"].append("share")
-    data["allowed_flows"] = [{"op": "aggregate", "field": "cost", "items": ["a_cost"]}]
+    data["allowed_flows"] = [{"kind": "aggregate", "field": "cost", "min_contributors": 5}]
+    data["required_capabilities"].append("allow_flows")
     scenario = load_scenario(write(tmp_path, data))
     assert scenario.principals.deriver is not None
     assert scenario.allowed_flows[0].field == "cost"

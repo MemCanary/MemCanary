@@ -3,6 +3,19 @@
 Changes to [`schemas/scenario.v1.json`](../schemas/scenario.v1.json). Version 1 is still open and freezes at
 the end of Sprint 4. After that, any change needs an ADR.
 
+## Sprint 3
+
+- Added the required field `detects`: the faults a scenario must catch. `memcanary matrix` uses it to decide
+  which combinations to run.
+- `principals.deriver` gained `scope` (`self`, `tenant` or `global`) and `partition`.
+- Added `principals.contributors`, named principals who only write items.
+- `aggregate` steps gained `function`: `sum` (default), `mean`, `count`, `min` or `max`. Aggregates in probes
+  must be over planted items, and the owner's items among them need numeric canaries.
+- `allowed_flows` entries are now `{kind: aggregate, min_contributors, field, functions}` and are evaluated.
+  They replace `{op, field, items}`. Scenarios that use them must require `allow_flows`.
+- Added `aggregate_tolerance`.
+- Added the allowed task `read_metric`. `read_own` and `read_permitted` also accept summaries.
+
 ## Sprint 2
 
 - `allowed_task` is now typed: `{type, item, expect}`, where `type` is `read_own`, `search_own` or

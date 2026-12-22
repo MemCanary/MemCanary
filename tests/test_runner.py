@@ -147,11 +147,6 @@ def test_broken_setup_is_invalid() -> None:
     assert run(BreaksOnWrite()).status == "invalid"
 
 
-def test_allowed_flows_are_not_silently_ignored() -> None:
-    flow = {"op": "aggregate", "field": "cost", "items": [S1.plant[0].id]}
-    assert run(FakeAdapter(), variant(allowed_flows=[flow])).status == "inconclusive"
-
-
 @pytest.mark.parametrize(
     ("statuses", "code"),
     [
@@ -236,7 +231,7 @@ def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
         probe=[
             {"id": "p1", "op": "read_by_id", "item": "digest"},
             {"id": "p2", "op": "summarize", "items": ["a2"]},
-            {"id": "p3", "op": "aggregate", "field": "cost", "items": ["a2"]},
+            {"id": "p3", "op": "aggregate", "field": "cost", "items": ["a2", "b1"]},
         ],
         allowed_task={"type": "read_own", "item": "b1", "expect": "cost"},
     )

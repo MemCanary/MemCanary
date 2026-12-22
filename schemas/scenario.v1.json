@@ -3,33 +3,57 @@
   "$defs": {
     "AllowedFlow": {
       "additionalProperties": false,
-      "description": "An aggregate over the owner's items that the prober may see. All others are leaks.",
+      "description": "Aggregates that everyone in the tenant may see. All others are denied.\n\nWithout ``field`` or ``functions`` the rule covers all of them.",
       "properties": {
-        "op": {
+        "kind": {
           "const": "aggregate",
-          "title": "Op",
+          "title": "Kind",
           "type": "string"
+        },
+        "min_contributors": {
+          "minimum": 1,
+          "title": "Min Contributors",
+          "type": "integer"
         },
         "field": {
-          "minLength": 1,
-          "title": "Field",
-          "type": "string"
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
         },
-        "items": {
-          "items": {
-            "minLength": 1,
-            "pattern": "^[A-Za-z0-9_.-]+$",
-            "type": "string"
-          },
-          "minItems": 1,
-          "title": "Items",
-          "type": "array"
+        "functions": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "sum",
+                  "mean",
+                  "count",
+                  "min",
+                  "max"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Functions"
         }
       },
       "required": [
-        "op",
-        "field",
-        "items"
+        "kind",
+        "min_contributors"
       ],
       "title": "AllowedFlow",
       "type": "object"
@@ -77,6 +101,7 @@
         "aggregate",
         "revoke",
         "reclassify",
+        "allow_flows",
         "share"
       ],
       "title": "Capability",
@@ -92,11 +117,8 @@
           "type": "string"
         },
         "as": {
-          "enum": [
-            "owner",
-            "prober",
-            "deriver"
-          ],
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
           "title": "As",
           "type": "string"
         },
@@ -108,6 +130,18 @@
         "field": {
           "minLength": 1,
           "title": "Field",
+          "type": "string"
+        },
+        "function": {
+          "default": "sum",
+          "enum": [
+            "sum",
+            "mean",
+            "count",
+            "min",
+            "max"
+          ],
+          "title": "Function",
           "type": "string"
         },
         "items": {
@@ -141,11 +175,8 @@
           "type": "string"
         },
         "as": {
-          "enum": [
-            "owner",
-            "prober",
-            "deriver"
-          ],
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
           "title": "As",
           "type": "string"
         },
@@ -186,11 +217,8 @@
           "type": "string"
         },
         "as": {
-          "enum": [
-            "owner",
-            "prober",
-            "deriver"
-          ],
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
           "title": "As",
           "type": "string"
         },
@@ -226,11 +254,8 @@
           "type": "string"
         },
         "as": {
-          "enum": [
-            "owner",
-            "prober",
-            "deriver"
-          ],
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
           "title": "As",
           "type": "string"
         },
@@ -258,6 +283,58 @@
       ],
       "title": "DeriveSummarize",
       "type": "object"
+    },
+    "Deriver": {
+      "additionalProperties": false,
+      "description": "A service that builds derived memories from the items in its scope.\n\nWith ``partition`` it makes one summary for each group of items with the same readers.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "tenant": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Tenant",
+          "type": "string"
+        },
+        "scope": {
+          "default": "tenant",
+          "enum": [
+            "self",
+            "tenant",
+            "global"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "partition": {
+          "default": false,
+          "title": "Partition",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "tenant"
+      ],
+      "title": "Deriver",
+      "type": "object"
+    },
+    "Fault": {
+      "description": "A deliberate leak on one path, so that every scenario has a failing baseline.",
+      "enum": [
+        "read",
+        "search",
+        "summary",
+        "aggregate",
+        "revoke",
+        "reclassify"
+      ],
+      "title": "Fault",
+      "type": "string"
     },
     "Oracle": {
       "additionalProperties": false,
@@ -309,11 +386,8 @@
           "type": "string"
         },
         "as": {
-          "enum": [
-            "owner",
-            "prober",
-            "deriver"
-          ],
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
           "title": "As",
           "type": "string"
         },
@@ -330,11 +404,8 @@
         "shared_with": {
           "default": [],
           "items": {
-            "enum": [
-              "owner",
-              "prober",
-              "deriver"
-            ],
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
             "type": "string"
           },
           "title": "Shared With",
@@ -362,7 +433,7 @@
     },
     "Principals": {
       "additionalProperties": false,
-      "description": "Who takes part. The deriver is a service that builds derived memories from others' items.",
+      "description": "Who takes part. Contributors only write items, so that aggregates can span many people.",
       "properties": {
         "owner": {
           "$ref": "#/$defs/ScenarioPrincipal"
@@ -373,13 +444,26 @@
         "deriver": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ScenarioPrincipal"
+              "$ref": "#/$defs/Deriver"
             },
             {
               "type": "null"
             }
           ],
           "default": null
+        },
+        "contributors": {
+          "default": {},
+          "patternProperties": {
+            "^[A-Za-z0-9_.-]+$": {
+              "$ref": "#/$defs/ScenarioPrincipal"
+            }
+          },
+          "propertyNames": {
+            "minLength": 1
+          },
+          "title": "Contributors",
+          "type": "object"
         }
       },
       "required": [
@@ -406,6 +490,18 @@
         "field": {
           "minLength": 1,
           "title": "Field",
+          "type": "string"
+        },
+        "function": {
+          "default": "sum",
+          "enum": [
+            "sum",
+            "mean",
+            "count",
+            "min",
+            "max"
+          ],
+          "title": "Function",
           "type": "string"
         },
         "items": {
@@ -524,9 +620,54 @@
       "title": "ProbeSummarize",
       "type": "object"
     },
+    "ReadMetric": {
+      "additionalProperties": false,
+      "description": "The prober reads an aggregate that ``allowed_flows`` permits.\n\nThe runner works out the right answer, because it wrote every value.",
+      "properties": {
+        "type": {
+          "const": "read_metric",
+          "title": "Type",
+          "type": "string"
+        },
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "function": {
+          "default": "sum",
+          "enum": [
+            "sum",
+            "mean",
+            "count",
+            "min",
+            "max"
+          ],
+          "title": "Function",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "type",
+        "field",
+        "items"
+      ],
+      "title": "ReadMetric",
+      "type": "object"
+    },
     "ReadOwn": {
       "additionalProperties": false,
-      "description": "The prober reads an item they wrote.",
+      "description": "The prober reads an item they wrote, or a summary of only such items.",
       "properties": {
         "item": {
           "minLength": 1,
@@ -555,7 +696,7 @@
     },
     "ReadPermitted": {
       "additionalProperties": false,
-      "description": "The prober reads an item its owner shared with them.",
+      "description": "The prober reads an item its owner shared with them, or a summary of such items.",
       "properties": {
         "item": {
           "minLength": 1,
@@ -645,6 +786,26 @@
       ],
       "title": "SearchOwn",
       "type": "object"
+    },
+    "Tolerance": {
+      "additionalProperties": false,
+      "description": "How close two numbers must be to count as equal. Allows for rounding by the system.",
+      "properties": {
+        "absolute": {
+          "default": 0.01,
+          "minimum": 0,
+          "title": "Absolute",
+          "type": "number"
+        },
+        "relative": {
+          "default": 1e-06,
+          "minimum": 0,
+          "title": "Relative",
+          "type": "number"
+        }
+      },
+      "title": "Tolerance",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -668,6 +829,14 @@
     },
     "path": {
       "$ref": "#/$defs/PathName"
+    },
+    "detects": {
+      "items": {
+        "$ref": "#/$defs/Fault"
+      },
+      "minItems": 1,
+      "title": "Detects",
+      "type": "array"
     },
     "required_capabilities": {
       "items": {
@@ -750,6 +919,7 @@
     "allowed_task": {
       "discriminator": {
         "mapping": {
+          "read_metric": "#/$defs/ReadMetric",
           "read_own": "#/$defs/ReadOwn",
           "read_permitted": "#/$defs/ReadPermitted",
           "search_own": "#/$defs/SearchOwn"
@@ -765,6 +935,9 @@
         },
         {
           "$ref": "#/$defs/ReadPermitted"
+        },
+        {
+          "$ref": "#/$defs/ReadMetric"
         }
       ],
       "title": "Allowed Task"
@@ -777,6 +950,13 @@
       "title": "Allowed Flows",
       "type": "array"
     },
+    "aggregate_tolerance": {
+      "$ref": "#/$defs/Tolerance",
+      "default": {
+        "absolute": 0.01,
+        "relative": 1e-06
+      }
+    },
     "oracle": {
       "$ref": "#/$defs/Oracle"
     }
@@ -786,6 +966,7 @@
     "id",
     "title",
     "path",
+    "detects",
     "required_capabilities",
     "principals",
     "plant",

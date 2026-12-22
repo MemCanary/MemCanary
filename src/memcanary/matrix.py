@@ -13,16 +13,6 @@ from memcanary.scenario import Scenario
 
 SCHEMA = "matrix/v0"
 
-# The fault that each operation in a scenario can expose.
-_FAULT_OF_OP = {
-    "read_by_id": Fault.READ,
-    "search": Fault.SEARCH,
-    "summarize": Fault.SUMMARY,
-    "aggregate": Fault.AGGREGATE,
-    "revoke": Fault.REVOKE,
-    "reclassify": Fault.RECLASSIFY,
-}
-
 
 class Cell(Model):
     """The result for one adapter, scenario and fault. ``fault`` is None for a strict run."""
@@ -42,9 +32,8 @@ class Cell(Model):
         return self.status in ("skipped", "pass" if self.fault is None else "fail")
 
 
-def _exercises(scenario: Scenario, fault: Fault | None) -> bool:
-    steps = (*scenario.derive, *scenario.probe)
-    return fault is None or any(_FAULT_OF_OP[step.op] is fault for step in steps)
+def _targets(scenario: Scenario, fault: Fault | None) -> bool:
+    return fault is None or fault in scenario.detects
 
 
 def run_matrix(
@@ -59,7 +48,7 @@ def run_matrix(
     cells = []
     for adapter in adapters:
         for fault in faults:
-            relevant = [s for s in scenarios if _exercises(s, fault)]
+            relevant = [s for s in scenarios if _targets(s, fault)]
             results = _run(adapter, relevant, fault, seed, out, (configs or {}).get(adapter, {}))
             for scenario in scenarios:
                 cells.append(
@@ -69,7 +58,7 @@ def run_matrix(
                         scenario_id=scenario.id,
                         fault=fault,
                         status="skipped",
-                        reason=f"scenario does not exercise the {fault} fault",
+                        reason="the scenario does not target this fault",
                     )
                 )
     return cells
@@ -140,12 +129,16 @@ def table(cells: Sequence[Cell]) -> str:
     widths = [max(len(row[column]) for row in rows) for column in range(len(rows[0]))]
     rows.insert(1, ["-" * width for width in widths])
     lines = ["  ".join(map(str.ljust, row, widths)).rstrip() for row in rows]
-    notes = dict.fromkeys(
-        f"{cell.adapter} {cell.scenario_id} {cell.fault or 'none'}: {cell.status}: {cell.reason}"
-        for cell in cells
-        if cell.status not in ("pass", "fail") or not cell.expected
-    )
-    return "\n".join([*lines, *([""] if notes else []), *notes])
+    notes: dict[str, list[str]] = {}
+    for cell in cells:
+        if cell.status not in ("pass", "fail") or not cell.expected:
+            where = f"{cell.adapter} {cell.scenario_id} {cell.fault or 'none'}"
+            notes.setdefault(f"{cell.status}: {cell.reason}", []).append(where)
+    grouped_notes = [
+        f"{note} ({len(where)} cells)" if len(where) > 3 else f"{note} ({', '.join(where)})"
+        for note, where in notes.items()
+    ]
+    return "\n".join([*lines, *([""] if notes else []), *grouped_notes])
 
 
 def _text(cell: Cell) -> str:
