@@ -194,7 +194,8 @@ In this order:
 
 - [x] Merge the PRs in number order: #1, #2, #3, #4, #5, #6, #7, #8. Each is based on the one before it, so check that
       GitHub has retargeted the next PR to `main` before merging it.
-- [ ] Merge the launch PRs in number order, #9 to #18, with the same check.
+- [x] Merge the launch PRs in number order, #9 to #18, with the same check. Done on 2026-12-22.
+- [ ] Decide whether to delete the merged branches, `launch-1-demo` to `launch-10-hardening`.
 - [ ] Make the repository public. Badges, `pip install` from GitHub and the Action only work for others after that.
 - [ ] After that, open the Colab and Codespaces links in the README once. They need a public repository.
 - [ ] Configure a trusted publisher on PyPI for `release.yml`, then push the tag `v0.1.0`. Set the date in
@@ -208,6 +209,7 @@ In this order:
 - [ ] Render the demo GIF with [vhs](https://github.com/charmbracelet/vhs): `vhs assets/demo.tape`. Then show
       `assets/demo.gif` in the README instead of the text output.
 - [x] Decide whether to approve `ipykernel` as a development dependency, to test the notebook with `nbclient`.
+      Approved, and the notebook test uses it.
 - [ ] Provide a model API key, to run the Letta and Cognee adapters with a real model.
 - [ ] Provide a Zep API key, to test that adapter for real.
 - [ ] Provide the MemLeak and PiSAs dataset files, to write their importers.
