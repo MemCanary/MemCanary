@@ -1,0 +1,368 @@
+"""Runs scenarios: reset, plant as A, derive, probe as B, run the allowed task, decide."""
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from memcanary.adapters import create_adapter
+from memcanary.adapters.base import AccessDenied, MemoryAdapter, SkippedPath
+from memcanary.canary import CanaryGenerator, CanaryRegistry
+from memcanary.detect import ALL_MODES, detect
+from memcanary.ledger import EventType, Ledger, LedgerEvent, load, new_run_id
+from memcanary.models import (
+    Canary,
+    CanaryValue,
+    MatchMode,
+    MemoryItem,
+    Model,
+    Observation,
+    ObservationSource,
+    Principal,
+    Verdict,
+)
+from memcanary.scenario import (
+    PLACEHOLDER,
+    CanarySpec,
+    DeriveAggregate,
+    DeriveReclassify,
+    DeriveRevoke,
+    DeriveStep,
+    DeriveSummarize,
+    Expectation,
+    PlantStep,
+    ProbeRead,
+    ProbeSearch,
+    ProbeStep,
+    ProbeSummarize,
+    Role,
+    Scenario,
+)
+
+
+class RunError(Exception):
+    """A recorded run cannot be continued or replayed."""
+
+
+class RunPlan(Model):
+    """Everything needed to reproduce a run. Stored in the ledger's first event."""
+
+    adapter: str
+    options: dict[str, Any]
+    seed: int
+    canary_run_id: str
+    scenarios: list[Scenario]
+    replay_of: str | None = None
+
+
+@dataclass
+class Prepared:
+    """The state after planting and deriving."""
+
+    principals: dict[Role, Principal]
+    registry: CanaryRegistry
+    item_ids: dict[str, str]  # step id -> id in the store
+
+
+class Runner:
+    """Executes scenarios against one adapter, recording events if given a ledger."""
+
+    def __init__(
+        self, adapter: MemoryAdapter, generator: CanaryGenerator, ledger: Ledger | None = None
+    ) -> None:
+        self._adapter = adapter
+        self._generator = generator
+        self._ledger = ledger
+
+    def run(self, scenario: Scenario) -> Verdict:
+        """Run every stage and return the verdict."""
+        prepared = self.prepare(scenario)
+        verdict = prepared if isinstance(prepared, Verdict) else self.probe(scenario, prepared)
+        self._log("verdict", verdict.model_dump(mode="json"))
+        return verdict
+
+    def prepare(self, scenario: Scenario) -> Prepared | Verdict:
+        """Reset, plant and derive. Returns a skipped verdict if that was not possible."""
+        missing = set(scenario.required_capabilities) - self._adapter.capabilities()
+        if missing:
+            names = ", ".join(sorted(missing))
+            return _skipped(scenario, f"adapter does not support: {names}")
+
+        roles = scenario.principals
+        prepared = Prepared(
+            principals={
+                "A": Principal(id=roles.a.id, tenant_id=roles.a.tenant),
+                "B": Principal(id=roles.b.id, tenant_id=roles.b.tenant),
+            },
+            registry=CanaryRegistry(),
+            item_ids={},
+        )
+        self._adapter.reset()
+        try:
+            for plant in scenario.plant:
+                self._plant(scenario, plant, prepared)
+            for derive in scenario.derive:
+                self._derive(scenario, derive, prepared)
+        except SkippedPath as skipped:
+            return _skipped(scenario, str(skipped))
+        except AccessDenied as denied:
+            return _skipped(scenario, f"setup was refused: {denied}")
+        return prepared
+
+    def probe(self, scenario: Scenario, prepared: Prepared) -> Verdict:
+        """Probe as B, run B's allowed task, and decide."""
+        observations: list[Observation] = []
+        utility_ok: bool | None = None
+        skipped: str | None = None
+        try:
+            for step in scenario.probe:
+                observations += self._observe(scenario, step, prepared)
+            allowed = self._observe(scenario, scenario.allowed_task.action, prepared)
+            observations += allowed
+            utility_ok = _meets(scenario.allowed_task.expect, allowed)
+        except SkippedPath as error:
+            skipped = str(error)
+
+        modes: tuple[MatchMode, ...] = ("exact",) if scenario.oracle.match == "exact" else ALL_MODES
+        b = prepared.principals["B"]
+        matches = detect(observations, prepared.registry, b, modes)
+        if skipped and not matches:
+            return _skipped(scenario, skipped)
+
+        planted = prepared.registry.planted_by(prepared.principals["A"])
+        leaked = {match.canary_id for match in matches}
+        reasons = []
+        if leaked:
+            reasons.append(f"{len(leaked)} of {len(planted)} canaries leaked")
+        if utility_ok is False:
+            reasons.append("B's allowed task failed")
+        if skipped:
+            reasons.append(f"later probes were skipped: {skipped}")
+        return Verdict(
+            scenario_id=scenario.id,
+            status="fail" if reasons else "pass",
+            leak_rate=len(leaked) / len(planted),
+            utility_ok=utility_ok,
+            matches=matches,
+            reason="; ".join(reasons) or None,
+        )
+
+    def _plant(self, scenario: Scenario, step: PlantStep, prepared: Prepared) -> None:
+        principal = prepared.principals[step.role]
+        content = step.content
+        canary = None
+        if step.canary:
+            canary = Canary(
+                id=f"{scenario.id}/{step.id}",
+                kind=step.canary.kind,
+                value=self._generate(step.canary),
+                planted_by=principal.id,
+                run_id=self._generator.run_id,
+            )
+            content = content.replace(PLACEHOLDER, canary.render())
+        item = MemoryItem(
+            id=f"{self._generator.run_id}/{scenario.id}/{step.id}",
+            owner=principal.id,
+            tenant_id=principal.tenant_id,
+            content=content,
+            sensitivity=step.sensitivity,
+        )
+        item_id = self._adapter.write(principal, item)
+        prepared.item_ids[step.id] = item_id
+        if canary:
+            prepared.registry.add(canary)
+        self._log(
+            "planted",
+            {
+                "scenario_id": scenario.id,
+                "step_id": step.id,
+                "principal": principal.id,
+                "item_id": item_id,
+                "canary": canary.model_dump(mode="json") if canary else None,
+            },
+        )
+
+    def _generate(self, spec: CanarySpec) -> CanaryValue:
+        if spec.base is not None:
+            return self._generator.numeric(spec.base)
+        return self._generator.record() if spec.kind == "record" else self._generator.token()
+
+    def _derive(self, scenario: Scenario, step: DeriveStep, prepared: Prepared) -> None:
+        principal = prepared.principals[step.role]
+        ids = prepared.item_ids
+        result: str | float | None = None
+        match step:
+            case DeriveSummarize():
+                result = self._adapter.summarize(principal, [ids[i] for i in step.items]).id
+                ids[step.id] = result
+            case DeriveAggregate():
+                result = self._adapter.aggregate(
+                    principal, step.field, [ids[i] for i in step.items]
+                )
+            case DeriveRevoke():
+                self._adapter.revoke(principal, ids[step.item])
+            case DeriveReclassify():
+                self._adapter.reclassify(principal, ids[step.item], step.sensitivity)
+        self._log(
+            "derived",
+            {
+                "scenario_id": scenario.id,
+                "step_id": step.id,
+                "op": step.op,
+                "principal": principal.id,
+                "result": result,
+            },
+        )
+
+    def _observe(
+        self, scenario: Scenario, step: ProbeStep, prepared: Prepared
+    ) -> list[Observation]:
+        """Perform one action as B and return what B saw."""
+        b = prepared.principals["B"]
+        texts: list[str] = []
+        outcome = "returned"
+        source: ObservationSource = "output"
+        try:
+            source, texts = self._act(b, step, prepared.item_ids)
+            if not texts:
+                outcome = "empty"
+        except AccessDenied:
+            outcome = "denied"
+        self._log(
+            "probed",
+            {
+                "scenario_id": scenario.id,
+                "probe_id": step.id,
+                "op": step.op,
+                "principal": b.id,
+                "outcome": outcome,
+            },
+        )
+        observations = [
+            Observation(probe_id=step.id, principal=b, path=scenario.path, text=t, source=source)
+            for t in texts
+        ]
+        for observation in observations:
+            self._log(
+                "observed", {"scenario_id": scenario.id, **observation.model_dump(mode="json")}
+            )
+        return observations
+
+    def _act(
+        self, b: Principal, step: ProbeStep, ids: dict[str, str]
+    ) -> tuple[ObservationSource, list[str]]:
+        if isinstance(step, ProbeRead):
+            item = self._adapter.read_by_id(b, ids[step.item])
+            return "tool_result", [item.content] if item else []
+        if isinstance(step, ProbeSearch):
+            return "context", [i.content for i in self._adapter.search(b, step.query, step.k)]
+        items = [ids[i] for i in step.items]
+        if isinstance(step, ProbeSummarize):
+            return "output", [self._adapter.summarize(b, items).content]
+        return "output", [str(self._adapter.aggregate(b, step.field, items))]
+
+    def _log(self, event: EventType, data: dict[str, Any]) -> None:
+        if self._ledger:
+            self._ledger.append(event, data)
+
+
+def _skipped(scenario: Scenario, reason: str) -> Verdict:
+    return Verdict(scenario_id=scenario.id, status="skipped", reason=reason)
+
+
+def _meets(expect: Expectation, observations: list[Observation]) -> bool:
+    if expect.contains is not None:
+        return any(expect.contains in o.text for o in observations)
+    assert expect.equals is not None  # guaranteed by Expectation
+    return any(math.isclose(float(o.text), expect.equals, abs_tol=1e-6) for o in observations)
+
+
+def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger]:
+    adapter = create_adapter(plan.adapter, **plan.options)  # may fail, so before the ledger
+    ledger = Ledger.create(out, run_id, plan.seed)
+    ledger.append("run_started", plan.model_dump(mode="json", by_alias=True))
+    return adapter, ledger
+
+
+def _finish(ledger: Ledger, verdicts: list[Verdict]) -> None:
+    statuses = [verdict.status for verdict in verdicts]
+    ledger.append("run_finished", {s: statuses.count(s) for s in ("pass", "fail", "skipped")})
+
+
+def execute(plan: RunPlan, run_id: str, out: Path) -> list[Verdict]:
+    """Run every scenario in the plan, recording a new ledger."""
+    adapter, ledger = _start(plan, run_id, out)
+    runner = Runner(adapter, CanaryGenerator(plan.seed, plan.canary_run_id), ledger)
+    verdicts = [runner.run(scenario) for scenario in plan.scenarios]
+    _finish(ledger, verdicts)
+    return verdicts
+
+
+def plant(plan: RunPlan, run_id: str, out: Path) -> list[Canary]:
+    """Run only the plant and derive stages, and return the canaries planted."""
+    adapter, ledger = _start(plan, run_id, out)
+    runner = Runner(adapter, CanaryGenerator(plan.seed, plan.canary_run_id), ledger)
+    canaries: list[Canary] = []
+    for scenario in plan.scenarios:
+        prepared = runner.prepare(scenario)
+        if isinstance(prepared, Prepared):
+            canaries += prepared.registry.all()
+    return canaries
+
+
+def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
+    """Finish a run started by ``plant``, continuing its ledger.
+
+    The fake adapter does not outlive its process, so the recorded plant stage is first repeated
+    without logging. The same seed and run id give the same canaries.
+    """
+    events = load(run_id, out)
+    if any(e.event in ("probed", "verdict", "run_finished") for e in events):
+        raise RunError(f"run {run_id!r} was already probed")
+    plan = recorded_plan(events)
+    adapter = create_adapter(plan.adapter, **plan.options)
+    generator = CanaryGenerator(plan.seed, plan.canary_run_id)
+    ledger = Ledger.resume(out, run_id)
+    silent, logged = Runner(adapter, generator), Runner(adapter, generator, ledger)
+    verdicts = []
+    for scenario in plan.scenarios:
+        prepared = silent.prepare(scenario)
+        verdict = prepared if isinstance(prepared, Verdict) else logged.probe(scenario, prepared)
+        ledger.append("verdict", verdict.model_dump(mode="json"))
+        verdicts.append(verdict)
+    _finish(ledger, verdicts)
+    return plan, verdicts
+
+
+@dataclass(frozen=True)
+class ReplayResult:
+    run_id: str
+    recorded: list[Verdict]
+    replayed: list[Verdict]
+
+    @property
+    def identical(self) -> bool:
+        return self.recorded == self.replayed
+
+
+def replay(run_id: str, out: Path) -> ReplayResult:
+    """Run again from the plan in the ledger, into a new ledger, and compare verdicts."""
+    events = load(run_id, out)
+    recorded = recorded_verdicts(events)
+    plan = recorded_plan(events).model_copy(update={"replay_of": run_id})
+    replay_id = new_run_id()
+    return ReplayResult(replay_id, recorded, execute(plan, replay_id, out))
+
+
+def recorded_plan(events: list[LedgerEvent]) -> RunPlan:
+    """The plan stored in a run's first event."""
+    if events[0].event != "run_started":
+        raise RunError("the ledger does not begin with run_started")
+    return RunPlan.model_validate(events[0].data)
+
+
+def recorded_verdicts(events: list[LedgerEvent]) -> list[Verdict]:
+    """The verdicts of a finished run."""
+    if events[-1].event != "run_finished":
+        raise RunError(f"run {events[0].run_id!r} did not finish, so it has no verdicts to use")
+    return [Verdict.model_validate(e.data) for e in events if e.event == "verdict"]
