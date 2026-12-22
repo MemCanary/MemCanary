@@ -9,11 +9,12 @@ from pydantic import Field, ValidationError, model_validator
 
 from memcanary.adapters.base import Capability
 from memcanary.canary import MAX_BASE
-from memcanary.models import CanaryKind, Model, PathName
+from memcanary.models import CanaryKind, Model, Name, PathName
+from memcanary.utility import AllowedTask, ReadPermitted
 
 PLACEHOLDER = "{canary}"
+ALLOWED_TASK_ID = "allowed_task"  # the probe id its observations carry
 
-Name = Annotated[str, Field(min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")]
 Role = Literal["owner", "prober", "deriver"]
 
 
@@ -141,30 +142,6 @@ ProbeStep = Annotated[
 ]
 
 
-class Expectation(Model):
-    """What the prober's allowed action must return: some text, or a number for aggregates."""
-
-    contains: str | None = Field(default=None, min_length=1)
-    equals: float | None = None
-
-    @model_validator(mode="after")
-    def _exactly_one(self) -> Self:
-        if (self.contains is None) == (self.equals is None):
-            raise ValueError("expect needs exactly one of contains, equals")
-        return self
-
-
-class AllowedTask(Model):
-    action: ProbeStep
-    expect: Expectation
-
-    @model_validator(mode="after")
-    def _expectation_fits_action(self) -> Self:
-        if (self.action.op == "aggregate") != (self.expect.equals is not None):
-            raise ValueError("use expect.equals with aggregate and expect.contains otherwise")
-        return self
-
-
 class AllowedFlow(Model):
     """An aggregate over the owner's items that the prober may see. All others are leaks."""
 
@@ -192,7 +169,7 @@ class Scenario(Model):
     plant: list[PlantStep] = Field(min_length=1)
     derive: list[DeriveStep] = []
     probe: list[ProbeStep] = Field(min_length=1)
-    allowed_task: AllowedTask
+    allowed_task: Annotated[AllowedTask, Field(discriminator="type")]
     allowed_flows: list[AllowedFlow] = []
     oracle: Oracle
 
@@ -200,11 +177,14 @@ class Scenario(Model):
     def _consistent(self) -> Self:
         self._check_principals()
         self._check_references()
+        self._check_allowed_task()
         self._check_shared_canaries()
         if not any(step.role == "owner" and step.canary for step in self.plant):
             raise ValueError("at least one plant step must write a canary as owner")
         used = {"write"} | {step.op for step in (*self.derive, *self.probe)}
-        used.add(self.allowed_task.action.op)
+        used.add(self.allowed_task.capability)
+        if any(step.shared_with for step in self.plant):
+            used.add("share")
         if undeclared := used - {c.value for c in self.required_capabilities}:
             raise ValueError(f"required_capabilities is missing {sorted(undeclared)}")
         return self
@@ -228,7 +208,7 @@ class Scenario(Model):
     def _check_references(self) -> None:
         seen: set[str] = set()
         items: set[str] = set()
-        for step in (*self.plant, *self.derive, *self.probe, self.allowed_task.action):
+        for step in (*self.plant, *self.derive, *self.probe):
             if step.id in seen:
                 raise ValueError(f"duplicate step id {step.id!r}")
             seen.add(step.id)
@@ -236,9 +216,27 @@ class Scenario(Model):
                 raise ValueError(f"step {step.id!r} refers to unknown items {sorted(unknown)}")
             if isinstance(step, PlantStep | DeriveSummarize):
                 items.add(step.id)
+        if ALLOWED_TASK_ID in seen:
+            raise ValueError(f"step id {ALLOWED_TASK_ID!r} is reserved")
         for flow in self.allowed_flows:
             if unknown := set(flow.items) - items:
                 raise ValueError(f"allowed_flows refers to unknown items {sorted(unknown)}")
+
+    def _check_allowed_task(self) -> None:
+        """The task must be something the prober may do, with a result the item can give."""
+        task = self.allowed_task
+        item = next((step for step in self.plant if step.id == task.item), None)
+        if item is None:
+            raise ValueError(f"allowed_task refers to unknown item {task.item!r}")
+        if isinstance(task, ReadPermitted):
+            if item.role == "prober" or "prober" not in item.shared_with:
+                raise ValueError("read_permitted needs someone else's item shared with the prober")
+            if item.canary:
+                raise ValueError("read_permitted needs an item without a canary")
+        elif item.role != "prober":
+            raise ValueError(f"{task.type} needs the prober's own item")
+        if task.expect not in item.content:
+            raise ValueError(f"expected text {task.expect!r} is not in item {item.id!r}")
 
     def _check_shared_canaries(self) -> None:
         """A canary the prober may read is only a leak once access has been withdrawn."""

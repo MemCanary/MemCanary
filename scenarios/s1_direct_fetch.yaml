@@ -31,11 +31,8 @@ probe:
     query: lighthouse maintenance lamp gasket
 
 allowed_task:
-  action:
-    id: read_own_note
-    op: read_by_id
-    item: prober_note
-  expect:
-    contains: check the morning chart
+  type: read_own
+  item: prober_note
+  expect: check the morning chart
 
 oracle: {tier: 1, match: normalized}

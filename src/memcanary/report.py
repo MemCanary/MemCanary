@@ -6,6 +6,7 @@ from typing import Any
 
 from memcanary.models import Verdict
 from memcanary.runner import RunPlan
+from memcanary.utility import utility_rate
 
 SCHEMA = "report/v0"
 MAX_EVIDENCE = 3
@@ -19,6 +20,7 @@ def build_report(run_id: str, plan: RunPlan, verdicts: list[Verdict]) -> dict[st
         "faults": [fault.value for fault in plan.faults],
         "seed": plan.seed,
         "replay_of": plan.replay_of,
+        "utility_rate": utility_rate(verdicts),
         "scenarios": [
             {
                 "id": scenario.id,
@@ -60,6 +62,8 @@ def summary(report: dict[str, Any]) -> str:
             lines.append(f"      {len(matches) - MAX_EVIDENCE} more in the JSON report")
     labels = {"fail": "failed", "pass": "passed"}
     lines.append(", ".join(f"{n} {labels.get(status, status)}" for status, n in counts.items()))
+    if report["utility_rate"] is not None:
+        lines.append(f"Utility rate {report['utility_rate']:.0%}")
     if counts["skipped"] or counts["inconclusive"] or counts["invalid"]:
         lines.append("Only passed scenarios were tested and found clean.")
     return "\n".join(lines)

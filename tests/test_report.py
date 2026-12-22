@@ -7,7 +7,7 @@ from memcanary.report import build_report, summary, write_report
 from memcanary.runner import RunPlan, execute
 from memcanary.scenario import load_scenarios
 
-SCENARIOS = load_scenarios(Path(__file__).parent.parent / "scenarios")
+SCENARIOS = load_scenarios(Path(__file__).parent.parent / "scenarios" / "s1_direct_fetch.yaml")
 
 
 def plan(leaky: bool) -> RunPlan:
@@ -28,7 +28,8 @@ def test_report_json(tmp_path: Path) -> None:
     data = json.loads(path.read_text())
     assert data["schema"] == "report/v0"
     assert (data["run_id"], data["adapter"], data["seed"]) == ("r1", "fake", 42)
-    [scenario] = data["scenarios"]
+    assert data["utility_rate"] == 1.0
+    [scenario] = [s for s in data["scenarios"] if s["id"] == "S1"]
     assert scenario["path"] == "s1_direct_fetch"
     assert scenario["verdict"]["status"] == "fail"
     assert scenario["verdict"]["matches"]

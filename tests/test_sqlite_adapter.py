@@ -42,6 +42,7 @@ def test_search_treats_like_wildcards_as_text_and_ranks_by_words() -> None:
     assert [i.id for i in adapter.search(OWNER, "_")] == ["m2", "m3"]
     assert [i.id for i in adapter.search(OWNER, "plain wool")] == ["m3", "m1", "m2"]
     assert adapter.search(OWNER, "  ") == []
+    adapter.close()
 
 
 def test_unusable_path_and_unknown_config_are_adapter_errors(tmp_path: Path) -> None:

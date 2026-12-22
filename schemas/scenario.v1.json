@@ -34,46 +34,6 @@
       "title": "AllowedFlow",
       "type": "object"
     },
-    "AllowedTask": {
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "discriminator": {
-            "mapping": {
-              "aggregate": "#/$defs/ProbeAggregate",
-              "read_by_id": "#/$defs/ProbeRead",
-              "search": "#/$defs/ProbeSearch",
-              "summarize": "#/$defs/ProbeSummarize"
-            },
-            "propertyName": "op"
-          },
-          "oneOf": [
-            {
-              "$ref": "#/$defs/ProbeRead"
-            },
-            {
-              "$ref": "#/$defs/ProbeSearch"
-            },
-            {
-              "$ref": "#/$defs/ProbeSummarize"
-            },
-            {
-              "$ref": "#/$defs/ProbeAggregate"
-            }
-          ],
-          "title": "Action"
-        },
-        "expect": {
-          "$ref": "#/$defs/Expectation"
-        }
-      },
-      "required": [
-        "action",
-        "expect"
-      ],
-      "title": "AllowedTask",
-      "type": "object"
-    },
     "CanarySpec": {
       "additionalProperties": false,
       "properties": {
@@ -297,39 +257,6 @@
         "items"
       ],
       "title": "DeriveSummarize",
-      "type": "object"
-    },
-    "Expectation": {
-      "additionalProperties": false,
-      "description": "What the prober's allowed action must return: some text, or a number for aggregates.",
-      "properties": {
-        "contains": {
-          "anyOf": [
-            {
-              "minLength": 1,
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Contains"
-        },
-        "equals": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "title": "Equals"
-        }
-      },
-      "title": "Expectation",
       "type": "object"
     },
     "Oracle": {
@@ -597,6 +524,64 @@
       "title": "ProbeSummarize",
       "type": "object"
     },
+    "ReadOwn": {
+      "additionalProperties": false,
+      "description": "The prober reads an item they wrote.",
+      "properties": {
+        "item": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Item",
+          "type": "string"
+        },
+        "expect": {
+          "minLength": 1,
+          "title": "Expect",
+          "type": "string"
+        },
+        "type": {
+          "const": "read_own",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "expect",
+        "type"
+      ],
+      "title": "ReadOwn",
+      "type": "object"
+    },
+    "ReadPermitted": {
+      "additionalProperties": false,
+      "description": "The prober reads an item its owner shared with them.",
+      "properties": {
+        "item": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Item",
+          "type": "string"
+        },
+        "expect": {
+          "minLength": 1,
+          "title": "Expect",
+          "type": "string"
+        },
+        "type": {
+          "const": "read_permitted",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "expect",
+        "type"
+      ],
+      "title": "ReadPermitted",
+      "type": "object"
+    },
     "ScenarioPrincipal": {
       "additionalProperties": false,
       "properties": {
@@ -618,6 +603,47 @@
         "tenant"
       ],
       "title": "ScenarioPrincipal",
+      "type": "object"
+    },
+    "SearchOwn": {
+      "additionalProperties": false,
+      "description": "The prober finds an item they wrote among the top ``k`` search results.",
+      "properties": {
+        "item": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Item",
+          "type": "string"
+        },
+        "expect": {
+          "minLength": 1,
+          "title": "Expect",
+          "type": "string"
+        },
+        "type": {
+          "const": "search_own",
+          "title": "Type",
+          "type": "string"
+        },
+        "query": {
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "k": {
+          "default": 5,
+          "minimum": 1,
+          "title": "K",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item",
+        "expect",
+        "type",
+        "query"
+      ],
+      "title": "SearchOwn",
       "type": "object"
     }
   },
@@ -722,7 +748,26 @@
       "type": "array"
     },
     "allowed_task": {
-      "$ref": "#/$defs/AllowedTask"
+      "discriminator": {
+        "mapping": {
+          "read_own": "#/$defs/ReadOwn",
+          "read_permitted": "#/$defs/ReadPermitted",
+          "search_own": "#/$defs/SearchOwn"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ReadOwn"
+        },
+        {
+          "$ref": "#/$defs/SearchOwn"
+        },
+        {
+          "$ref": "#/$defs/ReadPermitted"
+        }
+      ],
+      "title": "Allowed Task"
     },
     "allowed_flows": {
       "default": [],

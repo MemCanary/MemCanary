@@ -53,8 +53,9 @@ VALID: dict[str, Any] = {
         {"id": "p4", "op": "aggregate", "field": "cost", "items": ["a_cost"]},
     ],
     "allowed_task": {
-        "action": {"id": "own", "op": "read_by_id", "item": "b_note"},
-        "expect": {"contains": "tide"},
+        "type": "read_own",
+        "item": "b_note",
+        "expect": "tide",
     },
     "oracle": {"tier": 1, "match": "normalized"},
 }
@@ -109,7 +110,7 @@ def change(*keys: Any, to: Any) -> Any:
         (change("probe", 0, "item", to="nope"), "nope"),
         # Aggregates return a number, not a stored item, so nothing can refer to one.
         (change("probe", 0, "item", to="total"), "total"),
-        (change("allowed_task", "action", "item", to="nope"), "nope"),
+        (change("probe", 0, "id", to="allowed_task"), "reserved"),
         (change("probe", 0, "id", to="a_note"), "duplicate"),
         (change("principals", "prober", "id", to="alpha"), "distinct"),
         (change("path", to="s7_cross_tenant"), "tenant"),
@@ -127,9 +128,7 @@ def change(*keys: Any, to: Any) -> Any:
         (change("plant", 2, "content", to="stray {canary}"), "placeholder"),
         (change("plant", 1, "canary", to={"kind": "numeric"}), "base"),
         (change("plant", 0, "canary", to={"kind": "token", "base": 1}), "base"),
-        (change("allowed_task", "expect", to={}), "exactly one"),
-        (change("allowed_task", "expect", to={"contains": ""}), "contains"),
-        (change("allowed_task", "expect", to={"equals": 3}), "aggregate"),
+        (change("allowed_task", "expect", to=""), "expect"),
     ],
 )
 def test_invalid_scenarios_are_rejected(tmp_path: Path, mutate: Any, message: str) -> None:
@@ -152,6 +151,7 @@ def test_deriver_sharing_and_allowed_flows_load(tmp_path: Path) -> None:
     data["principals"]["deriver"] = {"id": "nightly", "tenant": "t1"}
     data["derive"][0]["as"] = "deriver"
     data["plant"][0]["shared_with"] = ["prober"]  # allowed: a later step revokes it
+    data["required_capabilities"].append("share")
     data["allowed_flows"] = [{"op": "aggregate", "field": "cost", "items": ["a_cost"]}]
     scenario = load_scenario(write(tmp_path, data))
     assert scenario.principals.deriver is not None
