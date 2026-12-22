@@ -45,7 +45,6 @@ def blocks() -> dict[str, str]:
     [scenario] = [s for s in report["scenarios"] if s["id"] == "S5"]
     scenario["matches"] = scenario["matches"][:1]
     return {
-        "strict": f"```text\n{run('--adapter', 'sqlite')}\n```",
         "leaky": "```text\n" + trim(leaky, ["  S3 ", "S3/owner_pump", "  S5 ", "S5/"]) + "\n```",
         "json": f"```json\n{json.dumps(scenario, indent=2)}\n```",
     }

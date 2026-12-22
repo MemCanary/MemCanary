@@ -17,6 +17,7 @@ SCRIPTS = Path(__file__).parent.parent / "scripts"
         "gen_scenario_docs.py",
         "run_baseline_findings.py",
         "capture_readme_output.py",
+        "capture_demo_output.py",
     ],
 )
 def test_generated_files_are_current(script: str) -> None:
