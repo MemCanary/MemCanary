@@ -14,6 +14,7 @@ ADAPTERS = {
     "fake": "memcanary.adapters.fake:FakeAdapter",
     "sqlite": "memcanary.adapters.sqlite:SqliteAdapter",
     "vector": "memcanary.adapters.vector:VectorAdapter",
+    "governed": "memcanary.adapters.governed:GovernedAdapter",
     "mcp": "memcanary.adapters.mcp:McpAdapter",
 }
 
