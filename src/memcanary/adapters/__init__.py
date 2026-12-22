@@ -14,6 +14,7 @@ ADAPTERS = {
     "fake": "memcanary.adapters.fake:FakeAdapter",
     "sqlite": "memcanary.adapters.sqlite:SqliteAdapter",
     "vector": "memcanary.adapters.vector:VectorAdapter",
+    "mcp": "memcanary.adapters.mcp:McpAdapter",
 }
 
 
@@ -26,6 +27,8 @@ def create_adapter(
     """
     if name not in ADAPTERS:
         raise AdapterError(f"unknown adapter {name!r}; available: {', '.join(sorted(ADAPTERS))}")
+    if config and "faults" in config:
+        raise AdapterError("faults are chosen per run, not in an adapter's config")
     module, _, attribute = ADAPTERS[name].partition(":")
     adapter_class = getattr(import_module(module), attribute)
     arguments = {"faults": faults, **(config or {})}

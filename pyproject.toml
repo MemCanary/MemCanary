@@ -53,10 +53,11 @@ python_version = "3.11"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# PyYAML ships no type information, and fastembed is an optional extra.
-module = ["yaml", "fastembed"]
+# PyYAML ships no type information, and the others are optional extras.
+module = ["yaml", "fastembed", "httpx2", "mcp", "mcp.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["mcp: needs the mcp extra"]
 addopts = "--cov=memcanary --cov-report=term-missing"

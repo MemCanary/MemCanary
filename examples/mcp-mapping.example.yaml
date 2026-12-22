@@ -1,0 +1,75 @@
+# How MemCanary talks to an MCP memory server. Use it with:
+#
+#   memcanary run --adapter mcp --config my-mapping.yaml
+#
+# Test only servers you are allowed to test, and prefer a staging one: MemCanary writes to it.
+#
+# Never put secrets in this file, because it is copied into the run ledger. Write ${NAME} instead,
+# and MemCanary reads the environment variable NAME when it connects.
+
+server:
+  transport: stdio
+  command: my-memory-server
+  args: []
+  # env: {API_KEY: "${MEMORY_API_KEY}"}
+
+# Or, for streamable HTTP:
+# server:
+#   transport: http
+#   url: http://127.0.0.1:8000/mcp
+#   headers: {X-Api-Key: "${MEMORY_API_KEY}"}
+
+# How the server learns who is acting. {principal_id} and {tenant_id} are filled in.
+#   via: argument  adds these arguments to every tool call
+#   via: header    opens one HTTP session per principal, sending these headers
+#   via: session   starts one server process per principal, with these environment variables
+principal:
+  via: argument
+  values:
+    user_id: "{principal_id}"
+    tenant_id: "{tenant_id}"
+  # With a bearer token per principal, this reads TOKEN_PRINCIPAL_OWNER, TOKEN_PRINCIPAL_PROBER...
+  # via: header
+  # values: {Authorization: "Bearer ${TOKEN_{principal_id}}"}
+
+# Adapter method -> the server's tool. `arguments` maps our name to the server's argument name.
+# Leave out any method the server lacks: scenarios that need it are reported as skipped.
+# `result` is a dotted path to the useful part of the response, if it is nested.
+tools:
+  write:
+    tool: write_memory
+    arguments:
+      content: text
+      id: memory_id
+      sensitivity: sensitivity
+      shared_with: shared_with
+      derived_from: derived_from
+    # extra: {namespace: memcanary}    # fixed arguments
+  read_by_id:
+    tool: get_memory
+    arguments: {id: memory_id}
+  search:
+    tool: search_memory
+    arguments: {query: query, k: limit}
+    result: hits
+  revoke:
+    tool: revoke_memory
+    arguments: {id: memory_id}
+  # summarize:  {tool: ..., arguments: {ids: ...}}
+  # aggregate:  {tool: ..., arguments: {field: ..., ids: ...}}
+  # reclassify: {tool: ..., arguments: {id: ..., sensitivity: ...}}
+  # reset:      {tool: ...}    # without it, a stdio server is restarted instead
+
+# Where to find these fields in each returned item. Without `content`, the whole item is searched
+# for canaries, which also catches leaks in metadata.
+item:
+  id: id
+  # content: text
+
+# A tool error containing one of these means "refused". Any other error means "broken".
+refusals: [no access, denied, forbidden, unauthorized, not found]
+
+# Only for servers that can leak on purpose, such as our test server.
+# fault_injection: {flag: --faults, supported: [read, search, revoke]}
+
+timeout_seconds: 30
