@@ -119,10 +119,10 @@ tasks from this work are in the shared sections below.
 - [x] L8.2 Notebook test in CI
 - [x] L8.3 Devcontainer
 - [x] L8.4 README badges
-- [ ] L9.1 Read promptfoo's plugin conventions
-- [ ] L9.2 Contribution in `integrations/promptfoo/upstream/`
-- [ ] L9.3 PR description and steps to submit
-- [ ] L9.4 Record what is unclear
+- [x] L9.1 Read promptfoo's plugin conventions
+- [x] L9.2 Contribution in `integrations/promptfoo/upstream/`
+- [x] L9.3 PR description and steps to submit
+- [x] L9.4 Record what is unclear
 - [ ] L10.1 Property tests for detection
 - [ ] L10.2 Property tests for aggregates
 - [ ] L10.3 Meta-tests: every fault is caught
@@ -167,6 +167,8 @@ tasks from this work are in the shared sections below.
 - L3: `validate-config` problems exit with 2, as they are configuration errors.
 - L4: the CI page stays at `docs/ci.md`, because other pages and the README link to it.
 - L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
+- L9: promptfoo already has `cross-session-leak`. Our plugin adds users and a check that the memory was stored, and
+  reports an error if it was not.
 - L8: `nbclient` needs `ipykernel`, which is not on the approved list. `tests/test_notebook.py` runs the cells without
   either. The notebook was also run once with the real `nbclient`, outside this repository.
 - L7: a run that tested nothing gets a grey badge. Red would claim a leak, and yellow would claim that something passed.
@@ -194,6 +196,7 @@ In this order:
 - [ ] Tag the Action `v0`.
 - [ ] Review and publish `docs/blog/drafts/introducing-memcanary.md`.
 - [ ] Choose a website or domain.
+- [ ] Submit the promptfoo plugin: `integrations/promptfoo/upstream/HOW_TO_SUBMIT.md`.
 - [ ] Render the demo GIF with [vhs](https://github.com/charmbracelet/vhs): `vhs assets/demo.tape`. Then show
       `assets/demo.gif` in the README instead of the text output.
 - [ ] Decide whether to approve `ipykernel` as a development dependency, to test the notebook with `nbclient`.
