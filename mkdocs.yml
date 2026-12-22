@@ -56,6 +56,9 @@ nav:
       - Chroma: adapters/chroma.md
       - Qdrant: adapters/qdrant.md
       - pgvector: adapters/pgvector.md
+      - LlamaIndex: adapters/llamaindex.md
+      - Letta: adapters/letta.md
+      - Cognee: adapters/cognee.md
       - Testing a deployed agent: testing-a-deployed-agent.md
       - Writing an adapter: writing-an-adapter.md
       - Reports: reports.md

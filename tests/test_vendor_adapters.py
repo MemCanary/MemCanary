@@ -24,7 +24,10 @@ def item(name: str, text: str) -> MemoryItem:
 
 @pytest.mark.parametrize(
     "adapter",
-    [pytest.param(name, marks=pytest.mark.vendor(name)) for name in ("langgraph", "mem0")],
+    [
+        pytest.param("llamaindex", marks=pytest.mark.extra("llama_index")),
+        *(pytest.param(name, marks=pytest.mark.vendor(name)) for name in ("langgraph", "mem0")),
+    ],
 )
 def test_local_store_through_the_matrix(adapter: str, tmp_path: Path) -> None:
     faults = [None, Fault.READ, Fault.SEARCH]

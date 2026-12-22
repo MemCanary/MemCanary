@@ -12,7 +12,7 @@ The first version.
 - Nine scenarios for seven leakage paths: direct fetch, search, summaries, aggregates, revocation, reclassification and
   other tenants. Every scenario also checks that allowed work still succeeds.
 - Deterministic detection by text and arithmetic, and an optional judge for reworded leaks.
-- Adapters: `sqlite`, `vector`, `mcp`, `governed`, `chroma`, `qdrant`, `pgvector`, `langgraph`, `mem0`, `zep` (not yet run against the real service) and
+- Adapters: `sqlite`, `vector`, `mcp`, `governed`, `chroma`, `qdrant`, `pgvector`, `llamaindex`, `letta`, `cognee`, `langgraph`, `mem0`, `zep` (not yet run against the real service) and
   `fake`. You can also name your own class.
 - Baselines that leak on purpose, to prove that every scenario can fail, and `memcanary matrix` to check them all.
 - A governed reference store and MCP server that pass every scenario.

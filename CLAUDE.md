@@ -16,7 +16,7 @@ decisions behind the design.
   the scenario schema shape (`schemas/scenario.v1.json`), which is frozen: a change needs an ADR.
 - Core runtime dependencies are Typer, Pydantic v2, PyYAML and numpy. These are allowed
   only behind extras: `fastembed` (`embed`), `mcp`, `httpx` (`http`), `chromadb` (`chroma`), `qdrant-client`
-  (`qdrant`), `psycopg` and `pgvector` (`pgvector`), `langgraph`, `mem0ai` (`mem0`) and `zep-cloud` (`zep`).
+  (`qdrant`), `psycopg` and `pgvector` (`pgvector`), `llama-index-core` (`llamaindex`), `letta-client` (`letta`), `cognee`, `langgraph`, `mem0ai` (`mem0`) and `zep-cloud` (`zep`).
 - Never publish results for third-party products in docs, README or findings.
 
 ## Workflow
@@ -31,7 +31,8 @@ uv run ruff check && uv run ruff format --check && uv run mypy src && uv run pyt
 
 MCP tests are skipped unless the extra is installed: `uv sync --extra mcp`. Vendor tests also need
 `MEMCANARY_TEST_LANGGRAPH=1`, `MEMCANARY_TEST_MEM0=1` or `MEMCANARY_TEST_ZEP=1`. For pgvector, set `MEMCANARY_TEST_PGVECTOR_DSN`
-and create the role `memcanary_reader`. New adapters must pass
+and create the role `memcanary_reader`. For Letta, set `MEMCANARY_TEST_LETTA_URL`. Cognee needs an environment of its own;
+see `docs/adapters/cognee.md`. New adapters must pass
 `tests/conformance/`; see `docs/adapters.md`.
 
 After changing scenarios, CLI output or the README, run `scripts/gen_scenario_docs.py`,
@@ -73,6 +74,8 @@ src/memcanary/
     scoped.py        # base for third-party stores: write, read and search only
     database.py      # base for vector databases: one collection, filtered by metadata
     chroma.py, qdrant.py, pgvector.py
+    llamaindex.py, letta.py, cognee.py
+    background.py    # an event loop for async libraries
     langgraph.py     # LangGraph stores (extra: langgraph)
     mem0.py          # open-source mem0, infer=False (extra: mem0)
     zep.py           # Zep Cloud, not yet run for real (extra: zep)

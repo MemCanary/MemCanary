@@ -270,7 +270,8 @@ def test_each_fault_causes_its_leak_and_only_when_enabled(
     make: Make, fault: Fault, strict_only: bool
 ) -> None:
     strict = make()
-    if strict_only:
+    path = next(path for path, name in FAULT_FOR.items() if name is fault)
+    if strict_only and path in strict.capabilities():
         assert not leaks(strict, fault)
     if fault not in strict.supported_faults():
         with pytest.raises(UnsupportedFault):

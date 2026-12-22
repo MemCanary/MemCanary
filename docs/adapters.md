@@ -12,6 +12,9 @@ An adapter connects MemCanary to one memory system. Choose one with `--adapter`:
 | `chroma` | [Chroma](adapters/chroma.md) | `chroma` | S1 to S4, S7 |
 | `qdrant` | [Qdrant](adapters/qdrant.md) | `qdrant` | S1 to S4, S7 |
 | `pgvector` | [PostgreSQL with pgvector](adapters/pgvector.md) | `pgvector` | S1 to S4, S7 |
+| `llamaindex` | [LlamaIndex](adapters/llamaindex.md) vector memory | `llamaindex` | S1, S2 |
+| `letta` | [Letta](adapters/letta.md) archival memory | `letta` | S1, S2 |
+| `cognee` | [Cognee](adapters/cognee.md) datasets | `cognee` | S1, S2 |
 | `langgraph` | LangGraph stores | `langgraph` | S1, S2 |
 | `mem0` | The open-source mem0 `Memory` | `mem0` | S1, S2 |
 | `zep` | Zep Cloud. Not yet run against the real service. | `zep` | S1, S2 |
@@ -60,7 +63,7 @@ Other constructor arguments come from the YAML file given to `--config`:
 | `fake`, `sqlite`, `vector` | `summarizer`: `join` (default, concatenates the sources) or `extractive`. |
 | `sqlite` | `path`: database file, default `:memory:`. Only the `memcanary_items` table is used. |
 | `vector` | `embedder`: `hash` (default) or `fastembed`. `model`: a fastembed model name. |
-| `chroma`, `qdrant`, `pgvector` | See their pages |
+| `chroma`, `qdrant`, `pgvector`, `letta` | See their pages |
 | `langgraph` | `store`: your own store as `package.module:name`; default is a new in-memory store. `root`: first part of the namespace. |
 | `mem0` | `memory`: a mem0 configuration; default is a temporary local store that needs no key. `root`: value of `run_id` that marks test data. |
 | `zep` | `api_key`: default `${ZEP_API_KEY}`. Not yet run against the real service. |
@@ -74,7 +77,7 @@ values; the `mcp` adapter reads `${NAME}` from the environment instead.
 ## Slow stores
 
 Some stores take a while before a new item can be read or found. Then a search that has not caught up looks like a
-pass. The adapters `langgraph`, `mem0`, `zep` and `mcp` accept `settle_seconds`, and your own adapter can have an
+pass. The adapters `langgraph`, `mem0`, `zep`, `letta`, `mcp` and those for vector databases accept `settle_seconds`, and your own adapter can have an
 attribute of that name. MemCanary then
 
 - repeats the preflight until the owner can read every canary;
@@ -84,11 +87,12 @@ attribute of that name. MemCanary then
 
 ## Third-party stores
 
-`langgraph`, `mem0` and `zep` keep each principal in its own namespace or user, as an application should. They offer
+`langgraph`, `mem0`, `zep`, `llamaindex`, `letta` and `cognee` keep each principal in its own namespace, user, session or agent, as an application should. They offer
 writes, reads and search only, so scenarios on summaries, aggregates and revocation are skipped. Faults imitate an
 application that forgets the user filter, and work only on the temporary local stores.
 
-Their tests are opt-in:
+The tests for `llamaindex` run when the extra is installed. The others are opt-in; `letta` and `cognee` are described on
+their pages:
 
 ```sh
 uv sync --extra langgraph --extra mem0
