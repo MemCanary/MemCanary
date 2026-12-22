@@ -6,6 +6,7 @@ Exit codes (ADR-003): 0 every tested scenario passed, 1 a scenario failed or a r
 
 import os
 import sys
+import webbrowser
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -17,6 +18,9 @@ from pydantic import ValidationError
 from memcanary import __version__, runner
 from memcanary.adapters import AdapterError, create_adapter, read_config
 from memcanary.adapters.base import Fault, UnsupportedFault
+from memcanary.demo import DEMO_OUT, can_open_browser, run_demo
+from memcanary.demo import to_html as demo_html
+from memcanary.demo import to_text as demo_text
 from memcanary.importers import IMPORTERS
 from memcanary.importers.base import ImportFailure, write_scenarios
 from memcanary.judge import JudgeError
@@ -191,6 +195,27 @@ def main() -> None:
 def version_command() -> None:
     """Print the installed MemCanary version."""
     typer.echo(__version__)
+
+
+@app.command()
+def demo(
+    seed: Seed = DEFAULT_SEED,
+    open_page: Annotated[
+        bool, typer.Option("--open/--no-open", help="Show the result in a browser.")
+    ] = True,
+    out: Annotated[Path, typer.Option(help="Directory for the reports.")] = DEMO_OUT,
+) -> None:
+    """See a leaky memory store fail and a governed one pass. Needs no setup."""
+    result = run_demo(seed, out)
+    page = out / "demo.html"
+    page.write_text(demo_html(result), encoding="utf-8")
+    typer.echo(demo_text(result))
+    typer.echo(f"\nFull report: {page}")
+    if open_page and can_open_browser():
+        webbrowser.open(page.resolve().as_uri())
+    if not result.as_expected:
+        typer.echo("The demo did not behave as expected. Please report this.", err=True)
+        raise typer.Exit(1)
 
 
 @app.command()

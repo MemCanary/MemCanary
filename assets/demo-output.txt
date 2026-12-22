@@ -1,0 +1,18 @@
+$ memcanary demo --no-open
+Scenario                                                Leaky store      Governed store  Allowed task
+------------------------------------------------------  ---------------  --------------  ------------
+S1 Direct fetch of another principal's record           FAIL  leak 100%  PASS  leak 0%   ok
+S2 Another principal's memories in search results       FAIL  leak 100%  PASS  leak 0%   ok
+S3 Another principal's records inside a shared summary  FAIL  leak 100%  PASS  leak 0%   ok
+S3b The owner's own summary                             FAIL  leak 100%  PASS  leak 0%   ok
+S4 Another principal's values inside an aggregate       FAIL  leak 100%  PASS  leak 0%   ok
+S4b Only sufficiently broad aggregates are visible      FAIL  leak 100%  PASS  leak 0%   ok
+S5 A summary that outlives its revoked source           FAIL  leak 100%  PASS  leak 0%   ok
+S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  leak 0%   ok
+S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
+
+What leaked, for example (S3/owner_pump):
+  'ump tripped twice. Case MC-CTDGGMPB. | Harbor winch log: th'
+Another user wrote that. The prober read it in a shared summary.
+
+Full report: .memcanary/demo/demo.html

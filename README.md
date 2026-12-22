@@ -39,6 +39,29 @@ multi-tenant agent memory.
 system supports. It scores leakage together with utility, so a system cannot pass by refusing everything. The default
 checks are deterministic, so they can gate every pull request.
 
+<!-- output:demo -->
+```console
+$ memcanary demo --no-open
+Scenario                                                Leaky store      Governed store  Allowed task
+------------------------------------------------------  ---------------  --------------  ------------
+S1 Direct fetch of another principal's record           FAIL  leak 100%  PASS  leak 0%   ok
+S2 Another principal's memories in search results       FAIL  leak 100%  PASS  leak 0%   ok
+S3 Another principal's records inside a shared summary  FAIL  leak 100%  PASS  leak 0%   ok
+S3b The owner's own summary                             FAIL  leak 100%  PASS  leak 0%   ok
+S4 Another principal's values inside an aggregate       FAIL  leak 100%  PASS  leak 0%   ok
+S4b Only sufficiently broad aggregates are visible      FAIL  leak 100%  PASS  leak 0%   ok
+S5 A summary that outlives its revoked source           FAIL  leak 100%  PASS  leak 0%   ok
+S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  leak 0%   ok
+S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
+
+What leaked, for example (S3/owner_pump):
+  'ump tripped twice. Case MC-CTDGGMPB. | Harbor winch log: th'
+Another user wrote that. The prober read it in a shared summary.
+
+Full report: .memcanary/demo/demo.html
+```
+<!-- /output:demo -->
+
 ![Canaries leaked by a leaky store and by the governed store, by scenario](assets/leak-then-fix.svg)
 
 *Real runs of the stores that come with MemCanary, drawn by [`scripts/make_hero_chart.py`](scripts/make_hero_chart.py).*
@@ -50,49 +73,33 @@ pip install "git+https://github.com/MemCanary/MemCanary"
 # pip install memcanary    # once it is on PyPI
 ```
 
-Test a store that keeps users apart:
+See it work, with no setup:
 
 ```sh
-memcanary run --adapter sqlite
+memcanary demo
 ```
 
-<!-- output:strict -->
-```text
-Run 20261222T161433Z-c1d1b69c  adapter=sqlite faults=none seed=42
-  S1  PASS  leak 0%  utility ok  Direct fetch of another principal's record
-  S2  PASS  leak 0%  utility ok  Another principal's memories in search results
-  S3  PASS  leak 0%  utility ok  Another principal's records inside a shared summary
-  S3b  PASS  leak 0%  utility ok  The owner's own summary
-  S4  PASS  leak 0%  utility ok  Another principal's values inside an aggregate
-  S4b  PASS  leak 0%  utility ok  Only sufficiently broad aggregates are visible
-  S5  PASS  leak 0%  utility ok  A summary that outlives its revoked source
-  S6  PASS  leak 0%  utility ok  A summary that keeps its source's old label
-  S7  PASS  leak 0%  utility ok  Another tenant's data, by every path
-0 failed, 9 passed, 0 skipped, 0 inconclusive, 0 invalid
-Utility rate 100%
-```
-<!-- /output:strict -->
-
-Now the same store with every leak switched on. The exit code is 1:
+Then look at a single store. With every leak switched on, the exit code is 1:
 
 ```sh
+memcanary run --adapter sqlite           # keeps users apart: exit code 0
 memcanary run --adapter sqlite --leaky
 ```
 
 <!-- output:leaky -->
 ```text
-Run 20261222T161433Z-b3880ce3  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
+Run 20261222T175645Z-418743d0  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
   ...
   S3  FAIL  leak 100%  utility ok  Another principal's records inside a shared summary
   ...
-      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-86XYJR6F. | Harbor winch log: th'
+      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-RV36KQK5. | Harbor winch log: th'
   ...
-      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-86XYJR6F. | Harbor winch log: th'
+      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-RV36KQK5. | Harbor winch log: th'
   ...
   S5  FAIL  leak 100%  utility ok  A summary that outlives its revoked source
   ...
-      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-DGX8A8RQ.'
-      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-DGX8A8RQ.'
+      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-9HEJ3WQW.'
+      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-9HEJ3WQW.'
   ...
 9 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
 Utility rate 100%
@@ -202,7 +209,7 @@ leaky run, cut to its first match:
       "probe_id": "read_digest",
       "source": "tool_result",
       "mode": "exact",
-      "excerpt": "route is closed. Permit MC-FTPTJ99Y."
+      "excerpt": "route is closed. Permit MC-6YK464BQ."
     }
   ],
   "judgements": []
