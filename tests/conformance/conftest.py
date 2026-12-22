@@ -13,6 +13,7 @@ Make = Callable[..., MemoryAdapter]
 FACTORIES: dict[str, Callable[[Collection[Fault]], MemoryAdapter]] = {
     "fake": lambda faults: create_adapter("fake", faults),
     "sqlite": lambda faults: create_adapter("sqlite", faults),
+    "vector": lambda faults: create_adapter("vector", faults),
 }
 MARKS: dict[str, Any] = {}
 

@@ -13,6 +13,7 @@ __all__ = ["ADAPTERS", "AdapterError", "create_adapter"]
 ADAPTERS = {
     "fake": "memcanary.adapters.fake:FakeAdapter",
     "sqlite": "memcanary.adapters.sqlite:SqliteAdapter",
+    "vector": "memcanary.adapters.vector:VectorAdapter",
 }
 
 
