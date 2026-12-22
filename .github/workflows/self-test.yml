@@ -27,11 +27,25 @@ jobs:
         with:
           adapter: fake
           leaky: true
+          sarif: true
+          junit-path: memcanary.xml
       - name: The leaky store was caught
         env:
           OUTCOME: ${{ steps.leaky.outcome }}
           CODE: ${{ steps.leaky.outputs.exit-code }}
         run: test "$OUTCOME" = failure && test "$CODE" = 1
+      - name: The reports name every leak
+        env:
+          SARIF: ${{ steps.leaky.outputs.sarif-file }}
+        run: |
+          test "$(jq '.runs[0].results | length' "$SARIF")" = 9
+          test "$(grep -c '<failure' memcanary.xml)" = 9
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: reports
+          path: |
+            ${{ steps.leaky.outputs.sarif-file }}
+            memcanary.xml
 
   own-adapter:
     runs-on: ubuntu-latest
