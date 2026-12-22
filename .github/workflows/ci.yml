@@ -18,7 +18,7 @@ jobs:
         extra: [""]
         include:
           - python-version: "3.13"
-            extra: mcp http chroma qdrant
+            extra: mcp http chroma qdrant llamaindex
           - python-version: "3.13"
             extra: langgraph
     env:
