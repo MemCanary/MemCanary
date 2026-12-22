@@ -31,5 +31,5 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy src
-      # Without the extra, the MCP adapter cannot be imported, so only the mcp job measures all of src.
-      - run: uv run pytest ${{ matrix.extra == 'mcp' && '--cov-fail-under=85' || '' }}
+      # Core jobs leave out the modules that need an extra; the mcp job measures everything.
+      - run: uv run pytest --cov-fail-under=85 ${{ !matrix.extra && '--cov-config=coverage-core.toml' || '' }}
