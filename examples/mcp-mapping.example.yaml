@@ -12,6 +12,7 @@ server:
   command: my-memory-server
   args: []
   # env: {API_KEY: "${MEMORY_API_KEY}"}
+  # restart_resets: true    # if the server keeps nothing when it stops
 
 # Or, for streamable HTTP:
 # server:
@@ -76,7 +77,8 @@ tools:
   allow_flows:
     tool: allow_aggregates
     arguments: {flows: rules}
-  # reset:      {tool: ...}    # without it, a stdio server is restarted instead
+  # Empties the test data between scenarios. Without it, runs stay apart by using new principals.
+  # reset: {tool: ...}
 
 # Where to find these fields in each returned item. Without `content`, the whole item is searched
 # for canaries, which also catches leaks in metadata.

@@ -146,6 +146,7 @@ class Verdict(Model):
 
     scenario_id: str
     status: Status
+    tier: Literal[1, 2] = 1  # which tier decided the status
     leak_rate: float | None = Field(default=None, ge=0, le=1)
     utility_ok: bool | None = None
     matches: list[Match] = []

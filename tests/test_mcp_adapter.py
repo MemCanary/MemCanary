@@ -202,7 +202,7 @@ def test_http_with_identity_from_headers(
         "server": {"transport": "http", "url": http_server},
         "principal": {
             "via": "header",
-            "values": {"X-User": "${NAME_{principal_id}}", "X-Tenant": "{tenant_id}"},
+            "values": {"X-User": "${NAME_{principal_name}}", "X-Tenant": "{tenant_id}"},
         },
     }
     plan = RunPlan(adapter="mcp", config=config, seed=1, canary_run_id="r1", scenarios=S1)

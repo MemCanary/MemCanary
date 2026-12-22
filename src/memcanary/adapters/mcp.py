@@ -66,6 +66,8 @@ class StdioServer(Model):
     command: str
     args: list[str] = []
     env: dict[str, str] = {}
+    # Set this if the server forgets everything when it stops, so that a restart is a reset.
+    restart_resets: bool = False
 
 
 class HttpServer(Model):
@@ -154,9 +156,11 @@ class McpAdapter:
         self._sessions: dict[Principal | None, _Session] = {}
 
     def capabilities(self) -> set[Capability]:
-        found = {Capability(method) for method in self._map.tools if method != "reset"}
+        found = {Capability(method) for method in self._map.tools}
         if "shared_with" in self._map.tools["write"].arguments:
             found.add(Capability.SHARE)
+        if self._restart_resets():
+            found.add(Capability.RESET)
         return found
 
     def supported_faults(self) -> set[Fault]:
@@ -164,15 +168,17 @@ class McpAdapter:
         return set(injection.supported) if injection else set()
 
     def reset(self) -> None:
-        """Use the mapped reset tool, or restart the session.
-
-        Restarting empties an in-memory stdio server. A persistent server without a reset tool keeps
-        its data, but every run plants new canaries, so old items cannot cause false leaks.
-        """
+        """Use the mapped reset tool, or restart a server that is known to forget everything."""
         if mapping := self._map.tools.get("reset"):
             self._session(None).call(mapping.tool, dict(mapping.extra))
-        else:
+        elif self._restart_resets():
             self.close()
+        else:
+            raise SkippedPath(Capability.RESET)
+
+    def _restart_resets(self) -> bool:
+        server = self._map.server
+        return isinstance(server, StdioServer) and server.restart_resets
 
     def close(self) -> None:
         while self._sessions:

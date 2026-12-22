@@ -23,6 +23,7 @@ class Capability(StrEnum):
     RECLASSIFY = "reclassify"
     ALLOW_FLOWS = "allow_flows"
     SHARE = "share"
+    RESET = "reset"
 
 
 class Fault(StrEnum):
