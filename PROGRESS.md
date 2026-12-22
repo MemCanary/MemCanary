@@ -5,10 +5,10 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 ## Phase R: Sprint 2 review fixes (`sprint-2`)
 
 - [x] R1 Exit codes and `--fail-on-skipped` (on `sprint-1`, rebased)
-- [ ] R2 `--leaky` means every supported fault
-- [ ] R3 Coverage enforced in both CI job types
-- [ ] R4 Schema changelog
-- [ ] R5 Update PR #2 description
+- [x] R2 `--leaky` means every supported fault
+- [x] R3 Coverage enforced in both CI job types
+- [x] R4 Schema changelog
+- [x] R5 Update PR #2 description
 
 ## Phase C: Sprint 3, summaries, aggregates, judge (`sprint-3`)
 
