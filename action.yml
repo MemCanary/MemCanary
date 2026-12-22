@@ -51,7 +51,7 @@ runs:
         SOURCE: ${{ github.action_path }}
       run: |
         case "$ADAPTER" in
-          mcp|mem0|zep|langgraph) extra="[$ADAPTER]" ;;
+          mcp|mem0|zep|langgraph|chroma|qdrant|pgvector) extra="[$ADAPTER]" ;;
           http-agent) extra="[http]" ;;
           *) extra="" ;;
         esac

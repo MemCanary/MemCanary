@@ -18,7 +18,7 @@ jobs:
         extra: [""]
         include:
           - python-version: "3.13"
-            extra: mcp http
+            extra: mcp http chroma qdrant
           - python-version: "3.13"
             extra: langgraph
     env:
@@ -40,7 +40,25 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run mypy src
       # Only the job with mcp measures the modules that need an extra.
-      - run: uv run pytest --cov-fail-under=85 ${{ matrix.extra != 'mcp http' && '--cov-config=coverage-core.toml' || '' }}
+      - run: uv run pytest --cov-fail-under=85 ${{ !contains(matrix.extra, 'mcp') && '--cov-config=coverage-core.toml' || '' }}
+
+  pgvector:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    env:
+      MEMCANARY_TEST_PGVECTOR_DSN: postgresql://postgres:test@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked --extra pgvector
+      - run: psql "$MEMCANARY_TEST_PGVECTOR_DSN" -c 'CREATE ROLE memcanary_reader'
+      - run: uv run pytest --no-cov -k pgvector
 
   docker:
     runs-on: ubuntu-latest
