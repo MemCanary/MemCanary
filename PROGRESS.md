@@ -101,11 +101,11 @@ tasks from this work are in the shared sections below.
 - [x] L4.3 Schema validation tests
 - [x] L4.4 Action inputs
 - [x] L4.5 CI docs
-- [ ] L5.1 Chroma
-- [ ] L5.2 Qdrant
-- [ ] L5.3 pgvector
-- [ ] L5.4 Conformance and golden matrix
-- [ ] L5.5 One docs page per database
+- [x] L5.1 Chroma
+- [x] L5.2 Qdrant
+- [x] L5.3 pgvector
+- [x] L5.4 Conformance and golden matrix
+- [x] L5.5 One docs page per database
 - [ ] L6.1 LlamaIndex
 - [ ] L6.2 Letta
 - [ ] L6.3 Cognee
@@ -166,6 +166,9 @@ tasks from this work are in the shared sections below.
 - L3: `validate-config` problems exit with 2, as they are configuration errors.
 - L4: the CI page stays at `docs/ci.md`, because other pages and the README link to it.
 - L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
+- L5: `search_postfilter` is the setting `filter: after_top_k`, not a fault. A new fault name would change the frozen
+  scenario schema, and this mistake leaks counts and places, not canaries.
+- L5: database adapters create their own collection and drop it, so faults never touch existing data.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner
