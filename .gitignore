@@ -21,3 +21,4 @@ htmlcov/
 # Local
 .DS_Store
 .env
+.hypothesis/

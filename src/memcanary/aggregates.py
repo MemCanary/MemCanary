@@ -88,7 +88,8 @@ class Counterfactual(Model):
         """Rounding must not be able to hide the owner's part."""
         if self.without_owner is not None:
             contribution = abs(self.with_owner - self.without_owner)
-            needed = 10 * self.tolerance.around(self.with_owner)
+            around = max(map(self.tolerance.around, (self.with_owner, self.without_owner)))
+            needed = 10 * around
             if contribution <= needed:
                 raise ValueError(
                     f"the owner changes the aggregate by {contribution:g}, "
