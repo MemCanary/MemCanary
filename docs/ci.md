@@ -21,10 +21,69 @@ everything.
 | `max-leak` | `0` | Highest leak rate allowed in any scenario |
 | `min-utility` | every allowed task | Lowest share of allowed tasks that must work |
 | `python-version` | `3.13` | |
+| `sarif` | `false` | Writes a SARIF file. Its path is in the `sarif-file` output. |
+| `junit-path` | | Where to write a JUnit report |
 | `leaky` | `false` | Switches on every leak the adapter can simulate, to see the check fail |
 
 The report appears in the job summary. The `exit-code` output has the code from the table below. The summary
 quotes what the system returned, so test with synthetic data only.
+
+### GitHub code scanning
+
+With `sarif: true`, leaks can appear under *Security > Code scanning* and on pull requests. Uploading needs an extra
+permission, so the Action leaves it to you:
+
+```yaml
+permissions:
+  contents: read
+  security-events: write
+
+steps:
+  - uses: actions/checkout@v7.0.1
+  - uses: MemCanary/MemCanary@v0
+    id: memcanary
+    with:
+      adapter: mcp
+      config: memcanary-mapping.yaml
+      sarif: true
+  - uses: github/codeql-action/upload-sarif@v4
+    if: always() && steps.memcanary.outputs.sarif-file
+    with:
+      sarif_file: ${{ steps.memcanary.outputs.sarif-file }}
+      category: memcanary
+```
+
+An alert points to the scenario file, which for the bundled scenarios is not in your repository. It names the canaries and
+probes, and does not quote what leaked. Private repositories need GitHub Code Security for this.
+
+## GitLab
+
+```yaml
+memcanary:
+  image: python:3.13
+  script:
+    - pip install "memcanary[mcp] @ git+https://github.com/MemCanary/MemCanary"
+    - memcanary run --adapter mcp --config memcanary-mapping.yaml --save junit=memcanary.xml
+  artifacts:
+    when: always
+    reports:
+      junit: memcanary.xml
+```
+
+## Jenkins
+
+```groovy
+stage('Memory leakage') {
+    steps {
+        sh 'memcanary run --adapter mcp --config memcanary-mapping.yaml --save junit=memcanary.xml'
+    }
+    post {
+        always { junit 'memcanary.xml' }
+    }
+}
+```
+
+In JUnit reports, leaks are failures. Scenarios that were not tested are skipped tests, with the reason.
 
 ## pytest
 
@@ -52,7 +111,7 @@ build yourself.
 ## Any other CI
 
 ```sh
-memcanary run --adapter mcp --config memcanary-mapping.yaml --format md
+memcanary run --adapter mcp --config memcanary-mapping.yaml --format md --save sarif=leaks.sarif
 ```
 
 | Exit code | Meaning |

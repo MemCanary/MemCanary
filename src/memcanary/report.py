@@ -29,6 +29,7 @@ class ScenarioReport(Model):
     matches: list[Match] = Field(description="Tier 1 evidence")
     judgements: list[Judgement] = Field(description="Tier 2 opinions, never counted in leak_rate")
     attempts: int = Field(default=1, description="How often each probe was asked")
+    file: str | None = Field(default=None, description="The scenario's file, if known")
 
 
 class PathReport(Model):
@@ -72,6 +73,7 @@ def build_report(
         ScenarioReport(
             title=scenario.title,
             path=scenario.path,
+            file=plan.files.get(scenario.id),
             **{name: getattr(verdict, name) for name in _FROM_VERDICT},
             id=verdict.scenario_id,
         )

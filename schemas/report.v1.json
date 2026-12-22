@@ -240,6 +240,19 @@
           "description": "How often each probe was asked",
           "title": "Attempts",
           "type": "integer"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The scenario's file, if known",
+          "title": "File"
         }
       },
       "required": [

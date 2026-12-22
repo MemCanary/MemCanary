@@ -12,7 +12,7 @@ S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  l
 S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-G8F2SNUU. | Harbor winch log: th'
+  'ump tripped twice. Case MC-52MUJCW5. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html

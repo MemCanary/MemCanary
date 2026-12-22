@@ -87,6 +87,7 @@ src/memcanary/
   pytest_plugin.py   # --leakage, fixtures and marker (imports memcanary lazily)
   matrix.py          # adapters x scenarios x faults
   report.py          # report v1 model
+  exports.py         # SARIF and JUnit reports; never quote what leaked
   render.py          # text, JSON, Markdown and HTML reports
   judge.py           # optional Tier 2 judge
   aggregates.py      # aggregate arithmetic, allowed flows, counterfactual rule

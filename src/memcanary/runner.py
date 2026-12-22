@@ -70,6 +70,7 @@ class RunPlan(Model):
     seed: int
     canary_run_id: str
     scenarios: list[Scenario]
+    files: dict[str, str] = {}  # scenario id -> its file, for reports
     replay_of: str | None = None
     judge: JudgeConfig | None = None
     tier2_gate: bool = False

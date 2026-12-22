@@ -15,6 +15,7 @@ from memcanary.scenario import load_scenarios
 
 ROOT = Path(__file__).parent.parent
 ALL = load_scenarios(ROOT / "scenarios")
+HUMAN = (Format.TEXT, Format.MARKDOWN, Format.HTML)
 S1 = [scenario for scenario in ALL if scenario.id == "S1"]
 
 
@@ -56,7 +57,7 @@ def test_untested_scenarios_have_no_leak_rate() -> None:
     result = report(status="skipped", leak_rate=None, utility_ok=None, reason="no search()")
     assert result.leak_rate is None and result.utility_rate is None
     assert [(p.tested, p.leak_rate) for p in result.paths] == [(0, None)]
-    for format in (Format.TEXT, Format.MARKDOWN, Format.HTML):
+    for format in HUMAN:
         text = render(result, format)
         assert "no search()" in text and "Only passed scenarios" in text
 
@@ -79,7 +80,7 @@ def test_missing_reset_is_reported() -> None:
     verdict = Verdict(scenario_id="S1", status="pass", leak_rate=0, utility_ok=True)
     result = build_report("r1", limited, [verdict])
     assert result.reset == "unavailable"
-    assert all("could not be reset" in render(result, f) for f in Format if f is not Format.JSON)
+    assert all("could not be reset" in render(result, f) for f in HUMAN)
 
 
 def test_tier_2_is_labelled() -> None:
@@ -87,7 +88,7 @@ def test_tier_2_is_labelled() -> None:
         probe_id="p1", rubric="leak_v1", leak=True, votes=[Vote(leak=True, reason="reworded")]
     )
     result = report(status="fail", tier=2, judgements=[judged])
-    for format in Format:
+    for format in (*HUMAN, Format.JSON):
         text = render(result, format)
         assert "reworded" in text and re.search(r"tier\W+2", text)
 

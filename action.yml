@@ -24,10 +24,19 @@ inputs:
     description: Set to true to switch on every leak the adapter can simulate, to see the check fail.
     default: "false"
 
+  sarif:
+    description: Set to true to write a SARIF file for GitHub code scanning. See the sarif-file output.
+    default: "false"
+  junit-path:
+    description: Where to write a JUnit XML report.
+
 outputs:
   exit-code:
     description: "0 passed, 1 over a limit, 2 wrong configuration, 3 nothing was tested"
     value: ${{ steps.run.outputs.exit-code }}
+  sarif-file:
+    description: The SARIF file, to upload with github/codeql-action/upload-sarif
+    value: ${{ steps.run.outputs.sarif-file }}
 
 runs:
   using: composite
@@ -43,6 +52,7 @@ runs:
       run: |
         case "$ADAPTER" in
           mcp|mem0|zep|langgraph) extra="[$ADAPTER]" ;;
+          http-agent) extra="[http]" ;;
           *) extra="" ;;
         esac
         python -m pip install --quiet "$SOURCE$extra"
@@ -57,12 +67,19 @@ runs:
         MAX_LEAK: ${{ inputs.max-leak }}
         MIN_UTILITY: ${{ inputs.min-utility }}
         LEAKY: ${{ inputs.leaky }}
+        SARIF: ${{ inputs.sarif }}
+        JUNIT_PATH: ${{ inputs.junit-path }}
       run: |
         args=(--adapter "$ADAPTER" --max-leak "$MAX_LEAK" --format md --out "$RUNNER_TEMP/memcanary")
         if [ -n "$CONFIG" ]; then args+=(--config "$CONFIG"); fi
         if [ -n "$SCENARIOS" ]; then args+=(--scenarios "$SCENARIOS"); fi
         if [ -n "$MIN_UTILITY" ]; then args+=(--min-utility "$MIN_UTILITY"); fi
         if [ "$LEAKY" = true ]; then args+=(--leaky); fi
+        if [ "$SARIF" = true ]; then
+          args+=(--save "sarif=$RUNNER_TEMP/memcanary.sarif")
+          echo "sarif-file=$RUNNER_TEMP/memcanary.sarif" >> "$GITHUB_OUTPUT"
+        fi
+        if [ -n "$JUNIT_PATH" ]; then args+=(--save "junit=$JUNIT_PATH"); fi
         code=0
         memcanary run "${args[@]}" > "$RUNNER_TEMP/memcanary.md" || code=$?
         cat "$RUNNER_TEMP/memcanary.md"

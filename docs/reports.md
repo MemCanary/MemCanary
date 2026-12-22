@@ -4,12 +4,15 @@ Every run writes a ledger to `.memcanary/runs/` and a report to `.memcanary/repo
 HTML page that works offline.
 
 ```sh
-memcanary run --adapter sqlite --format json   # text (default), json, md or html
+memcanary run --adapter sqlite --format json   # text (default), json, md, html, sarif or junit
 memcanary report RUN_ID --format md            # rebuilt from the ledger
 memcanary replay RUN_ID                        # repeats the run; exit code 1 if the outcome differs
 ```
 
-Only the report goes to standard output, so it can be piped.
+Only the report goes to standard output, so it can be piped. `--save FORMAT=FILE` writes extra copies in one run.
+
+`sarif` and `junit` are for [code scanning and CI systems](ci.md). They name canaries and probes but never quote the
+tested system. The other formats do.
 
 The JSON follows [`schemas/report.v1.json`](https://github.com/MemCanary/MemCanary/blob/main/schemas/report.v1.json). Main fields:
 

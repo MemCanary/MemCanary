@@ -96,11 +96,11 @@ tasks from this work are in the shared sections below.
 - [x] L3.3 Commented mapping file, prompts and `--yes`
 - [x] L3.4 `memcanary validate-config`
 - [x] L3.5 Tests against the fixture and the governed server
-- [ ] L4.1 SARIF output
-- [ ] L4.2 JUnit output
-- [ ] L4.3 Schema validation tests
-- [ ] L4.4 Action inputs
-- [ ] L4.5 CI docs
+- [x] L4.1 SARIF output
+- [x] L4.2 JUnit output
+- [x] L4.3 Schema validation tests
+- [x] L4.4 Action inputs
+- [x] L4.5 CI docs
 - [ ] L5.1 Chroma
 - [ ] L5.2 Qdrant
 - [ ] L5.3 pgvector
@@ -164,6 +164,8 @@ tasks from this work are in the shared sections below.
 - L3: identity arguments go only to tools that declare them. A tool without one cannot tell users apart, and the
   scenarios show it.
 - L3: `validate-config` problems exit with 2, as they are configuration errors.
+- L4: the CI page stays at `docs/ci.md`, because other pages and the README link to it.
+- L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner
