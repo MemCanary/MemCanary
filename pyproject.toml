@@ -24,6 +24,7 @@ judge = []
 
 [project.scripts]
 memcanary = "memcanary.cli:app"
+memcanary-governed-server = "memcanary.governed.server:main"
 
 [build-system]
 requires = ["hatchling>=1.26"]

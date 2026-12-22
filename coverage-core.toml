@@ -1,4 +1,4 @@
 # For CI jobs without the optional extras, where these modules cannot be imported.
 [tool.coverage.run]
 source_pkgs = ["memcanary"]
-omit = ["*/memcanary/adapters/mcp.py"]
+omit = ["*/memcanary/adapters/mcp.py", "*/memcanary/governed/server.py"]

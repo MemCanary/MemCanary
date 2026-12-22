@@ -173,7 +173,15 @@ def http_server() -> Iterator[str]:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    command = [sys.executable, str(SERVER), "--port", str(port), "--identity", "header"]
+    command = [
+        sys.executable,
+        str(SERVER),
+        "--test-tools",
+        "--port",
+        str(port),
+        "--identity",
+        "header",
+    ]
     process = subprocess.Popen(command, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + 20

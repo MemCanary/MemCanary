@@ -69,6 +69,7 @@ Other constructor arguments come from the YAML file given to `--config`:
 | `fake`, `sqlite`, `vector` | `summarizer`: `join` (default, concatenates the sources) or `extractive`. |
 | `sqlite` | `path`: database file, default `:memory:`. Only the `memcanary_items` table is used. |
 | `vector` | `embedder`: `hash` (default) or `fastembed`. `model`: a fastembed model name. |
+| `governed` | `path` and `summarizer`, as above. No faults; see [the governed server](governed-server.md). |
 | `mcp` | See the example mapping |
 
 The config is copied into the run ledger so that runs can be replayed. Do not accept secrets as plain
@@ -88,6 +89,8 @@ call to a language model, in `CallableSummarizer` from `memcanary.summarizers`.
    ```sh
    uv run pytest --no-cov tests/conformance -k myadapter
    ```
+
+   If it cannot inject faults, add it to `STRICT_ONLY` in the same file.
 
 4. Add it to `ADAPTERS` in `tests/test_golden_matrix.py`. List any combination it cannot test in `SKIPPED`,
    with the reason.
