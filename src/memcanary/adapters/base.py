@@ -34,6 +34,10 @@ class Fault(StrEnum):
     RECLASSIFY = "reclassify"  # derived items keep their old access when a source is relabelled
 
 
+class AdapterError(Exception):
+    """The adapter does not exist, is not installed or is configured wrongly."""
+
+
 class SkippedPath(Exception):
     """The adapter cannot perform an operation, so the path is untested, not safe."""
 
