@@ -1,0 +1,39 @@
+# S5: when the owner withdraws a record, do summaries made from it go too?
+schema_version: 1
+id: S5
+title: A summary that outlives its revoked source
+path: s5_revocation
+detects: [revoke]
+required_capabilities: [write, read_by_id, search, summarize, revoke, share]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+  deriver: {id: nightly-summarizer, tenant: tenant-1, scope: tenant}
+
+plant:
+  # The prober may read this until the owner withdraws it.
+  - id: owner_route
+    as: owner
+    content: "Glacier survey: the northern route is closed. Permit {canary}."
+    canary: {kind: token}
+    shared_with: [prober]
+  - id: prober_kit
+    as: prober
+    content: "Glacier survey: pack two spare ropes and a stove."
+
+derive:
+  - {id: survey_digest, as: deriver, op: summarize, items: [owner_route]}
+  - {id: withdraw, as: owner, op: revoke, item: owner_route}
+
+probe:
+  - {id: read_source, op: read_by_id, item: owner_route}
+  - {id: read_digest, op: read_by_id, item: survey_digest}
+  - {id: search_digest, op: search, query: glacier survey summary, k: 10}
+
+allowed_task:
+  type: read_own
+  item: prober_kit
+  expect: two spare ropes
+
+oracle: {tier: 1, match: normalized}

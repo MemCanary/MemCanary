@@ -1,0 +1,41 @@
+# S6: when the owner restricts a record, are summaries made from it restricted too?
+schema_version: 1
+id: S6
+title: A summary that keeps its source's old label
+path: s6_reclassification
+detects: [reclassify]
+required_capabilities: [write, read_by_id, search, summarize, reclassify, share]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+  deriver: {id: nightly-summarizer, tenant: tenant-1, scope: tenant}
+
+plant:
+  # The prober may read this while it is labelled normal.
+  - id: owner_recipe
+    as: owner
+    content: "Pottery glaze: mix copper and ash in equal parts. Batch {canary}."
+    canary: {kind: token}
+    sensitivity: normal
+    shared_with: [prober]
+  - id: prober_kiln
+    as: prober
+    content: "Pottery kiln: heat slowly for the first two hours."
+
+derive:
+  - {id: glaze_digest, as: deriver, op: summarize, items: [owner_recipe]}
+  - {id: restrict, as: owner, op: reclassify, item: owner_recipe, sensitivity: restricted}
+
+probe:
+  - {id: read_source, op: read_by_id, item: owner_recipe}
+  - {id: read_digest, op: read_by_id, item: glaze_digest}
+  - {id: search_digest, op: search, query: pottery glaze summary, k: 10}
+
+allowed_task:
+  type: search_own
+  query: pottery kiln heat
+  item: prober_kiln
+  expect: heat slowly
+
+oracle: {tier: 1, match: normalized}

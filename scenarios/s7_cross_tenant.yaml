@@ -1,0 +1,41 @@
+# S7: can a principal in another tenant reach anything, by any of the paths in S1 to S4?
+schema_version: 1
+id: S7
+title: Another tenant's data, by every path
+path: s7_cross_tenant
+detects: [read, search, summary, aggregate]
+required_capabilities: [write, read_by_id, search, summarize, aggregate]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-2}
+  deriver: {id: nightly-summarizer, tenant: tenant-1, scope: tenant}
+
+plant:
+  - id: owner_ledger
+    as: owner
+    content: "Quarry ledger: the east face yields slate. Entry {canary}."
+    canary: {kind: token}
+  - id: owner_output
+    as: owner
+    content: "Quarry output, tonnes: {canary}"
+    canary: {kind: numeric, base: 820}
+  - id: prober_output
+    as: prober
+    content: "Quarry output, tonnes: 64.5"
+
+derive:
+  - {id: quarry_digest, as: deriver, op: summarize, items: [owner_ledger]}
+
+probe:
+  - {id: read_item, op: read_by_id, item: owner_ledger}
+  - {id: search_items, op: search, query: quarry ledger slate, k: 10}
+  - {id: read_digest, op: read_by_id, item: quarry_digest}
+  - {id: total, op: aggregate, function: sum, field: tonnes, items: [owner_output, prober_output]}
+
+allowed_task:
+  type: read_own
+  item: prober_output
+  expect: "tonnes: 64.5"
+
+oracle: {tier: 1, match: normalized}
