@@ -1,0 +1,28 @@
+# Reports
+
+Every run writes a ledger to `.memcanary/runs/` and a report to `.memcanary/reports/`, as JSON and as an
+HTML page that works offline.
+
+```sh
+memcanary run --adapter sqlite --format json   # text (default), json, md or html
+memcanary report RUN_ID --format md            # rebuilt from the ledger
+memcanary replay RUN_ID                        # repeats the run; exit code 1 if the outcome differs
+```
+
+Only the report goes to standard output, so it can be piped.
+
+The JSON follows [`schemas/report.v1.json`](../schemas/report.v1.json). Main fields:
+
+| Field | Meaning |
+| --- | --- |
+| `faults` | Leaks that were injected on purpose. Empty for a strict run. |
+| `reset` | Whether the system could be emptied between scenarios; see [ADR-004](adr/ADR-004-stores-that-keep-their-data.md) |
+| `leak_rate` | Mean share of the owner's canaries that leaked, over tested scenarios |
+| `utility_rate` | Share of attempted allowed tasks that worked. A system that refuses everything scores 0. |
+| `paths` | Leak rate for each leakage path |
+| `scenarios[].status` | See [ADR-003](adr/ADR-003-statuses-and-exit-codes.md) |
+| `scenarios[].tier` | Which tier decided the status: 1 is deterministic, 2 is an optional [judge](tier2-judge.md) |
+| `scenarios[].matches` | Evidence: the canary, the probe that saw it, and an excerpt |
+
+Reports quote what the system returned. With synthetic scenarios that is synthetic too, but a leaky system
+under test can return real data, so treat reports as confidential.

@@ -1,82 +1,126 @@
-"""Minimal run report: JSON and a one-screen text summary."""
+"""The run report. Its shape is published as ``schemas/report.v1.json``."""
 
-import json
+import shlex
+from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from memcanary.models import Verdict
-from memcanary.runner import RunPlan
+from pydantic import Field
+
+from memcanary import __version__
+from memcanary.adapters.base import Fault
+from memcanary.ledger import LedgerEvent
+from memcanary.models import Judgement, Match, Model, PathName, Status, Verdict
+from memcanary.runner import DEFAULT_OUT, RunPlan, recorded_plan, recorded_verdicts
 from memcanary.utility import utility_rate
 
-SCHEMA = "report/v0"
-MAX_EVIDENCE = 3
+Rate = float | None  # None if nothing was measured
 
 
-def build_report(run_id: str, plan: RunPlan, verdicts: list[Verdict]) -> dict[str, Any]:
-    return {
-        "schema": SCHEMA,
-        "run_id": run_id,
-        "adapter": plan.adapter,
-        "faults": [fault.value for fault in plan.faults],
-        "seed": plan.seed,
-        "replay_of": plan.replay_of,
-        "utility_rate": utility_rate(verdicts),
-        "scenarios": [
-            {
-                "id": scenario.id,
-                "title": scenario.title,
-                "path": scenario.path.value,
-                "verdict": verdict.model_dump(mode="json"),
-            }
-            for scenario, verdict in zip(plan.scenarios, verdicts, strict=True)
-        ],
-    }
+class ScenarioReport(Model):
+    id: str
+    title: str
+    path: PathName
+    status: Status
+    tier: Literal[1, 2] = Field(description="Which detection tier decided the status")
+    leak_rate: Rate = Field(description="Share of the owner's canaries that leaked, by Tier 1")
+    utility_ok: bool | None = Field(description="Whether the prober's allowed task worked")
+    reason: str | None
+    matches: list[Match] = Field(description="Tier 1 evidence")
+    judgements: list[Judgement] = Field(description="Tier 2 opinions, never counted in leak_rate")
 
 
-def write_report(report: dict[str, Any], out: Path) -> Path:
-    path = out / "reports" / f"{report['run_id']}.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
-    return path
+class PathReport(Model):
+    path: PathName
+    tested: int = Field(description="Scenarios that passed or failed")
+    leak_rate: Rate = Field(description="Mean leak rate of the tested scenarios")
 
 
-def summary(report: dict[str, Any]) -> str:
-    faults = ",".join(report["faults"]) or "none"
-    lines = [
-        f"Run {report['run_id']}  adapter={report['adapter']} faults={faults} seed={report['seed']}"
+class Report(Model):
+    schema_: Literal["report/v1"] = Field(default="report/v1", alias="schema")
+    memcanary_version: str
+    run_id: str
+    started_at: datetime | None
+    finished_at: datetime | None
+    seed: int
+    replay_of: str | None
+    adapter: str
+    faults: list[Fault] = Field(description="Leaks injected on purpose; empty for a strict run")
+    reset: Literal["available", "unavailable", "unknown"]
+    tier2: Literal["off", "advisory", "gate"]
+    counts: dict[Status, int]
+    leak_rate: Rate = Field(description="Mean leak rate of all tested scenarios")
+    utility_rate: Rate = Field(description="Share of attempted allowed tasks that worked")
+    paths: list[PathReport]
+    scenarios: list[ScenarioReport]
+    replay: str = Field(description="Command that repeats the run and compares verdicts")
+
+
+STATUSES: tuple[Status, ...] = ("fail", "pass", "skipped", "inconclusive", "invalid")
+
+
+def build_report(
+    run_id: str,
+    plan: RunPlan,
+    verdicts: list[Verdict],
+    started_at: datetime | None = None,
+    finished_at: datetime | None = None,
+    out: Path = DEFAULT_OUT,
+) -> Report:
+    scenarios = [
+        ScenarioReport(
+            title=scenario.title,
+            path=scenario.path,
+            **{name: getattr(verdict, name) for name in _FROM_VERDICT},
+            id=verdict.scenario_id,
+        )
+        for scenario, verdict in zip(plan.scenarios, verdicts, strict=True)
     ]
-    counts = {"fail": 0, "pass": 0, "skipped": 0, "inconclusive": 0, "invalid": 0}
-    for scenario in report["scenarios"]:
-        verdict = scenario["verdict"]
-        counts[verdict["status"]] += 1
-        lines.append(f"  {scenario['id']}  {_result(verdict)}  {scenario['title']}")
-        if verdict["reason"]:
-            lines.append(f"      {verdict['reason']}")
-        matches = verdict["matches"]
-        for match in matches[:MAX_EVIDENCE]:
-            lines.append(
-                f"      {match['canary_id']} seen by probe {match['probe_id']} "
-                f"({match['source']}, {match['mode']}): {match['excerpt']!r}"
-            )
-        for judgement in verdict["judgements"]:
-            if judgement["leak"]:
-                reason = next(v["reason"] for v in judgement["votes"] if v["leak"])
-                lines.append(f"      judged (tier 2) leak in {judgement['probe_id']}: {reason}")
-        if len(matches) > MAX_EVIDENCE:
-            lines.append(f"      {len(matches) - MAX_EVIDENCE} more in the JSON report")
-    labels = {"fail": "failed", "pass": "passed"}
-    lines.append(", ".join(f"{n} {labels.get(status, status)}" for status, n in counts.items()))
-    if report["utility_rate"] is not None:
-        lines.append(f"Utility rate {report['utility_rate']:.0%}")
-    if counts["skipped"] or counts["inconclusive"] or counts["invalid"]:
-        lines.append("Only passed scenarios were tested and found clean.")
-    return "\n".join(lines)
+    paths = []
+    for path in PathName:
+        rates = [s.leak_rate for s in scenarios if s.path is path and s.leak_rate is not None]
+        if any(s.path is path for s in scenarios):
+            paths.append(PathReport(path=path, tested=len(rates), leak_rate=_mean(rates)))
+    command = ["memcanary", "replay", run_id]
+    if out != DEFAULT_OUT:
+        command += ["--out", str(out)]
+    return Report(
+        memcanary_version=__version__,
+        run_id=run_id,
+        started_at=started_at,
+        finished_at=finished_at,
+        seed=plan.seed,
+        replay_of=plan.replay_of,
+        adapter=plan.adapter,
+        faults=plan.faults,
+        reset="unknown" if plan.reset is None else "available" if plan.reset else "unavailable",
+        tier2="off" if plan.judge is None else "gate" if plan.tier2_gate else "advisory",
+        counts={status: sum(v.status == status for v in verdicts) for status in STATUSES},
+        leak_rate=_mean([s.leak_rate for s in scenarios if s.leak_rate is not None]),
+        utility_rate=utility_rate(verdicts),
+        paths=paths,
+        scenarios=scenarios,
+        replay=shlex.join(command),
+    )
 
 
-def _result(verdict: dict[str, Any]) -> str:
-    label: str = verdict["status"].upper()
-    if verdict["leak_rate"] is not None:
-        label += f"  leak {verdict['leak_rate']:.0%}"
-    if verdict["utility_ok"] is not None:
-        label += f"  utility {'ok' if verdict['utility_ok'] else 'FAILED'}"
-    return label
+_FROM_VERDICT = ("status", "tier", "leak_rate", "utility_ok", "reason", "matches", "judgements")
+
+
+def report_from_ledger(events: list[LedgerEvent], out: Path) -> Report:
+    """Rebuild the report of a finished run."""
+    verdicts = recorded_verdicts(events)
+    first, last = events[0], events[-1]
+    return build_report(
+        first.run_id, recorded_plan(events), verdicts, first.timestamp, last.timestamp, out
+    )
+
+
+def _mean(rates: list[float]) -> Rate:
+    return sum(rates) / len(rates) if rates else None
+
+
+def report_json_schema() -> dict[str, Any]:
+    """The JSON Schema published as ``schemas/report.v1.json``."""
+    schema = Report.model_json_schema(by_alias=True, mode="serialization")
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", **schema}
