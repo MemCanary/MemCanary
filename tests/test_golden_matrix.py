@@ -7,13 +7,15 @@ coverage shows up as a failure here.
 from pathlib import Path
 
 import pytest
+from fixtures.mapping import stdio_config
 
 from memcanary.adapters.base import Fault
 from memcanary.matrix import run_matrix
 from memcanary.scenario import load_scenarios
 
 SCENARIOS = load_scenarios(Path(__file__).parent.parent / "scenarios")
-ADAPTERS = ["fake", "sqlite", "vector"]
+ADAPTERS = ["fake", "sqlite", "vector", pytest.param("mcp", marks=pytest.mark.mcp)]
+CONFIGS = {"mcp": stdio_config()}
 FAULTS = [None, Fault.READ, Fault.SEARCH]
 
 SKIPPED = {
@@ -23,7 +25,7 @@ SKIPPED = {
 
 @pytest.mark.parametrize("adapter", ADAPTERS)
 def test_golden_matrix(adapter: str, tmp_path: Path) -> None:
-    cells = run_matrix([adapter], SCENARIOS, FAULTS, seed=42, out=tmp_path)
+    cells = run_matrix([adapter], SCENARIOS, FAULTS, seed=42, out=tmp_path, configs=CONFIGS)
     assert len(cells) == len(SCENARIOS) * len(FAULTS)
     for cell in cells:
         where = (cell.scenario_id, cell.fault)
