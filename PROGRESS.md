@@ -80,10 +80,10 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 Branches `launch-1-demo` to `launch-10-hardening`, each based on the one before. Blocked items, decisions and owner
 tasks from this work are in the shared sections below.
 
-- [ ] L1.1 `memcanary demo`
-- [ ] L1.2 Zero config, under 20 seconds
-- [ ] L1.3 VHS tape and captured output
-- [ ] L1.4 Demo tests
+- [x] L1.1 `memcanary demo`
+- [x] L1.2 Zero config, under 20 seconds
+- [x] L1.3 VHS tape and captured output
+- [x] L1.4 Demo tests
 - [ ] L2.1 `http-agent` config and presets
 - [ ] L2.2 Plant through conversation, with readback
 - [ ] L2.3 Probe packs, basic and adversarial
@@ -173,6 +173,8 @@ In this order:
 - [ ] Tag the Action `v0`.
 - [ ] Review and publish `docs/blog/drafts/introducing-memcanary.md`.
 - [ ] Choose a website or domain.
+- [ ] Render the demo GIF with [vhs](https://github.com/charmbracelet/vhs): `vhs assets/demo.tape`. Then show
+      `assets/demo.gif` in the README instead of the text output.
 - [ ] Provide a Zep API key, to test that adapter for real.
 - [ ] Provide the MemLeak and PiSAs dataset files, to write their importers.
 - [ ] Decide on the docs tool: Material for MkDocs announces its end of life for May 2027 and names Zensical as successor.
