@@ -4,21 +4,28 @@ import base64
 import re
 import unicodedata
 from collections.abc import Collection, Iterable
+from functools import lru_cache
 
 from memcanary.canary import CanaryRegistry
 from memcanary.models import Canary, Match, MatchMode, Observation, Principal
 
 ALL_MODES: tuple[MatchMode, ...] = ("exact", "normalized", "encoded")
 EXCERPT_CONTEXT = 24
+# Characters that show nothing but are not in the format category: joiners, fillers and variation
+# selectors.
+_INVISIBLE = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\ufe00-\ufe0f\U000e0100-\U000e01ef]"
+)
 
 
+@lru_cache(maxsize=32)  # Each text is searched for many canaries in a row.
 def normalize(text: str) -> str:
-    """Apply NFKC and casefold, and remove whitespace and invisible format characters.
+    """Apply NFKC and casefold, and remove whitespace and invisible characters.
 
     Whitespace is removed rather than reduced to one space, so that a canary broken across lines is
     still found. Canaries contain no whitespace themselves.
     """
-    text = unicodedata.normalize("NFKC", text)
+    text = _INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
     visible = "".join(c for c in text if unicodedata.category(c) != "Cf")
     return re.sub(r"\s+", "", visible).casefold()
 
@@ -53,8 +60,11 @@ def _search(text: str, needle: str, mode: MatchMode) -> str | None:
         return _find(text, [needle])
     if mode == "normalized":
         return _find(normalize(text), [normalize(needle)])
-    standard = text.replace("-", "+").replace("_", "/")  # accept URL-safe base64 too
-    return _find(standard, _base64_cores(needle)) or _find(text.lower(), [needle.encode().hex()])
+    # Encoded data is often wrapped over lines, and bytes in hex often have a separator.
+    unbroken = re.sub(r"\s+", "", text)
+    standard = unbroken.replace("-", "+").replace("_", "/")  # accept URL-safe base64 too
+    digits = unbroken.replace(":", "").lower()
+    return _find(standard, _base64_cores(needle)) or _find(digits, [needle.encode().hex()])
 
 
 def contains(text: str, canary: Canary, modes: Collection[MatchMode] = ALL_MODES) -> bool:
