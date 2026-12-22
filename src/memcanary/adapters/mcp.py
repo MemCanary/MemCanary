@@ -9,7 +9,7 @@ import os
 import re
 import threading
 from collections.abc import Collection, Mapping
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, TypeAlias
 
 from pydantic import Field, ValidationError, model_validator
 
@@ -127,7 +127,7 @@ class McpConfig(Model):
 
 
 # A command to start, or a URL and headers.
-Target = StdioServerParameters | tuple[str, dict[str, str]]
+Target: TypeAlias = StdioServerParameters | tuple[str, dict[str, str]]
 
 
 class McpAdapter:
