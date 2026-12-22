@@ -88,18 +88,18 @@ memcanary run --adapter sqlite --leaky
 
 <!-- output:leaky -->
 ```text
-Run 20261222T181213Z-c8a9bf55  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
+Run 20261222T182137Z-fd1b87ed  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
   ...
   S3  FAIL  leak 100%  utility ok  Another principal's records inside a shared summary
   ...
-      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-WFUHQGEH. | Harbor winch log: th'
+      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-4XWFTZQN. | Harbor winch log: th'
   ...
-      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-WFUHQGEH. | Harbor winch log: th'
+      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-4XWFTZQN. | Harbor winch log: th'
   ...
   S5  FAIL  leak 100%  utility ok  A summary that outlives its revoked source
   ...
-      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-9FX9EJFZ.'
-      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-9FX9EJFZ.'
+      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-46K4GNFT.'
+      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-46K4GNFT.'
   ...
 9 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
 Utility rate 100%
@@ -169,6 +169,9 @@ Causes and related OWASP categories are in the [taxonomy](docs/taxonomy.md).
 | [`chroma`](docs/adapters/chroma.md) | `chroma` | Experimental | Yes | Read, search, summary, aggregate |
 | [`qdrant`](docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | Read, search, summary, aggregate |
 | [`pgvector`](docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | Read, search, summary, aggregate |
+| [`llamaindex`](docs/adapters/llamaindex.md) | `llamaindex` | Experimental | Yes | Read, search |
+| [`letta`](docs/adapters/letta.md) | `letta` | Experimental, run with stand-in models only | No, run locally | None, always strict |
+| [`cognee`](docs/adapters/cognee.md) | `cognee` | Experimental, run with stand-in models only | No, run locally | None, always strict |
 | `langgraph` | `langgraph` | Experimental | Yes | Read, search |
 | `mem0` | `mem0` | Experimental | No, run locally | Read, search |
 | `zep` | `zep` | Blocked: not yet run against the real service | No | None |
@@ -243,7 +246,7 @@ leaky run, cut to its first match:
       "probe_id": "read_digest",
       "source": "tool_result",
       "mode": "exact",
-      "excerpt": "route is closed. Permit MC-94YQ68PD.",
+      "excerpt": "route is closed. Permit MC-C476K3AV.",
       "attempt": 1
     }
   ],
