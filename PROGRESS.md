@@ -46,12 +46,12 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 ## Phase F: Sprint 6, integrations (`sprint-6`)
 
-- [ ] F1 pytest plugin
-- [ ] F2 GitHub Action and self-test
-- [ ] F3 Dockerfile
-- [ ] F4 promptfoo
-- [ ] F5 PyRIT
-- [ ] F6 Example agent
+- [x] F1 pytest plugin
+- [x] F2 GitHub Action and self-test
+- [x] F3 Dockerfile
+- [x] F4 promptfoo
+- [x] F5 PyRIT
+- [x] F6 Example agent
 
 ## Phase G: Sprint 7, vendor adapters and importer (`sprint-7`)
 
