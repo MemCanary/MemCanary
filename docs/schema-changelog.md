@@ -1,6 +1,6 @@
 # Scenario schema changelog
 
-Changes to [`schemas/scenario.v1.json`](../schemas/scenario.v1.json). Version 1 is still open and freezes at
+Changes to [`schemas/scenario.v1.json`](https://github.com/MemCanary/MemCanary/blob/main/schemas/scenario.v1.json). Version 1 is still open and freezes at
 the end of Sprint 4. After that, any change needs an ADR.
 
 ## Sprint 4: v1 frozen

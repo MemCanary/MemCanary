@@ -9,7 +9,16 @@ import pytest
 SCRIPTS = Path(__file__).parent.parent / "scripts"
 
 
-@pytest.mark.parametrize("script", ["export_schema.py", "make_hero_chart.py"])
+@pytest.mark.parametrize(
+    "script",
+    [
+        "export_schema.py",
+        "make_hero_chart.py",
+        "gen_scenario_docs.py",
+        "run_baseline_findings.py",
+        "capture_readme_output.py",
+    ],
+)
 def test_generated_files_are_current(script: str) -> None:
     result = subprocess.run([sys.executable, str(SCRIPTS / script), "--check"])
     assert result.returncode == 0, f"run: uv run python scripts/{script}"

@@ -70,5 +70,5 @@ There is also a `Dockerfile`; no image is published yet:
 docker build -t memcanary . && docker run --rm memcanary run --adapter governed
 ```
 
-For a complete example, see [an agent with memory](../examples/agent-with-memory/README.md). For other tools, see
-[promptfoo](../integrations/promptfoo/README.md) and [PyRIT](../integrations/pyrit/README.md).
+For a complete example, see [an agent with memory](https://github.com/MemCanary/MemCanary/blob/main/examples/agent-with-memory/README.md). For other tools, see
+[promptfoo](https://github.com/MemCanary/MemCanary/blob/main/integrations/promptfoo/README.md) and [PyRIT](https://github.com/MemCanary/MemCanary/blob/main/integrations/pyrit/README.md).
