@@ -6,6 +6,7 @@ from enum import StrEnum
 from html import escape
 from pathlib import Path
 
+from memcanary.exports import to_junit, to_sarif
 from memcanary.models import Match
 from memcanary.report import STATUSES, Rate, Report, ScenarioReport
 
@@ -22,6 +23,8 @@ class Format(StrEnum):
     JSON = "json"
     MARKDOWN = "md"
     HTML = "html"
+    SARIF = "sarif"
+    JUNIT = "junit"
 
 
 def render(report: Report, format: Format) -> str:
@@ -30,6 +33,8 @@ def render(report: Report, format: Format) -> str:
         Format.JSON: to_json,
         Format.MARKDOWN: to_markdown,
         Format.HTML: to_html,
+        Format.SARIF: to_sarif,
+        Format.JUNIT: to_junit,
     }
     return renderers[format](report)
 

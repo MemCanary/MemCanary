@@ -352,6 +352,27 @@ def load_scenarios(path: Path) -> list[Scenario]:
     return scenarios
 
 
+def scenario_files(path: Path) -> dict[str, str]:
+    """Where each scenario is, as a path that means something to others.
+
+    Files below the current folder are relative to it, and bundled ones to our repository. Any other
+    file is only named, because its path may be private.
+    """
+    files = {}
+    for file in sorted(path.iterdir()) if path.is_dir() else [path]:
+        if file.suffix not in {".yaml", ".yml"}:
+            continue
+        full = file.resolve()
+        if full.parent == bundled_scenarios().resolve():
+            name = f"scenarios/{file.name}"
+        elif full.is_relative_to(Path.cwd().resolve()):
+            name = full.relative_to(Path.cwd().resolve()).as_posix()
+        else:
+            name = file.name
+        files[load_scenario(file).id] = name
+    return files
+
+
 def scenario_json_schema() -> dict[str, Any]:
     """The JSON Schema published as ``schemas/scenario.v1.json``."""
     return {

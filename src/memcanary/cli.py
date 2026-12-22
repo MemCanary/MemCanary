@@ -8,10 +8,11 @@ import os
 import re
 import sys
 import webbrowser
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
 from importlib.resources import files
 from pathlib import Path
+from types import MappingProxyType
 from typing import Annotated, Any
 
 import typer
@@ -34,7 +35,7 @@ from memcanary.models import MemoryItem, Principal
 from memcanary.render import RESET_NOTE, Format, render, write_report
 from memcanary.report import report_from_ledger
 from memcanary.runner import DEFAULT_OUT, RunError, RunPlan
-from memcanary.scenario import ScenarioError, bundled_scenarios, load_scenarios
+from memcanary.scenario import ScenarioError, bundled_scenarios, load_scenarios, scenario_files
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
@@ -59,6 +60,10 @@ RequireReset = Annotated[
     typer.Option("--require-reset", help="Refuse to run if the system cannot be emptied first."),
 ]
 Output = Annotated[Format, typer.Option("--format", help="How to print the report.")]
+Save = Annotated[
+    list[str] | None,
+    typer.Option(help="FORMAT=FILE: also write the report there, such as sarif=leaks.sarif."),
+]
 Config = Annotated[Path | None, typer.Option(help="YAML file with the adapter's settings.")]
 Scenarios = Annotated[
     Path,
@@ -158,6 +163,7 @@ def _plan(
         seed=seed,
         canary_run_id=run_id,
         scenarios=load_scenarios(scenarios),
+        files=scenario_files(scenarios),
     )
     typer.echo(f"Adapter {adapter}, faults: {', '.join(chosen) or 'none'}", err=True)
     return plan
@@ -176,12 +182,24 @@ def _with_judge(plan: RunPlan, judge: Path | None, gate: bool) -> RunPlan:
         raise JudgeError(f"bad judge config {judge}: {error}") from error
 
 
+def _copies(entries: list[str]) -> dict[Format, Path]:
+    """Parse --save options."""
+    copies = {}
+    for entry in entries:
+        name, _, file = entry.partition("=")
+        if name not in set(Format) or not file:
+            raise RunError(f"--save needs FORMAT=FILE with one of {', '.join(Format)}: {entry!r}")
+        copies[Format(name)] = Path(file)
+    return copies
+
+
 def _conclude(
     run_id: str,
     out: Path,
     format: Format,
     fail_on_skipped: bool,
     limits: Limits = Limits(),  # noqa: B008 (frozen)
+    copies: Mapping[Format, Path] = MappingProxyType({}),
 ) -> None:
     """Write and print the report, then exit with the run's code.
 
@@ -190,6 +208,9 @@ def _conclude(
     events = load(run_id, out)
     report = report_from_ledger(events, out)
     path = write_report(report, out)
+    for kind, file in copies.items():
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(render(report, kind) + "\n", encoding="utf-8")
     typer.echo(render(report, format))
     if report.reset == "unavailable" and format is not Format.TEXT:
         typer.echo(f"Warning: {RESET_NOTE}", err=True)
@@ -252,18 +273,20 @@ def run(
     attempts: Attempts = None,
     probe_pack: Pack = None,
     format: Output = Format.TEXT,
+    save: Save = None,
     out: Out = DEFAULT_OUT,
 ) -> None:
     """Plant, derive, probe and report."""
     run_id = new_run_id()
     with _usage_errors():
+        copies = _copies(save or [])
         plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id, probe_pack)
         plan = _with_judge(plan, judge, tier2_gate).model_copy(update={"attempts": attempts})
         if require_reset and not runner.can_reset(plan):
             raise RunError(f"--require-reset: adapter {adapter!r} cannot reset the system")
         runner.execute(plan, run_id, out)
     limits = Limits(max_leak=max_leak, min_utility=min_utility)
-    _conclude(run_id, out, format, fail_on_skipped, limits)
+    _conclude(run_id, out, format, fail_on_skipped, limits, copies)
 
 
 @app.command()
