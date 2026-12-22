@@ -13,7 +13,7 @@ decisions behind the design.
 - Spec first: write or update the spec/test first, then implement until tests pass.
 - Small commits, one per task, conventional commit messages (`feat:`, `test:`, `chore:`, `docs:`).
 - Ask the maintainer before: making the repo public, deleting anything, adding a dependency, or changing
-  the scenario schema shape (`schemas/scenario.v1.json`).
+  the scenario schema shape (`schemas/scenario.v1.json`), which is frozen: a change needs an ADR.
 - Core runtime dependencies are Typer, Pydantic v2, PyYAML and numpy. `fastembed` and `mcp` are allowed
   only behind the `embed` and `mcp` extras.
 
@@ -65,10 +65,15 @@ src/memcanary/
   runner.py          # plant -> preflight -> derive -> probe -> verdict
   utility.py         # typed allowed tasks and utility rate
   matrix.py          # adapters x scenarios x faults
-  report.py          # minimal JSON + text summary
+  report.py          # report v1 model
+  render.py          # text, JSON, Markdown and HTML reports
+  judge.py           # optional Tier 2 judge
+  aggregates.py      # aggregate arithmetic, allowed flows, counterfactual rule
+  summarizers.py     # pluggable summarizers for the baselines
+  settings.py        # ${ENV} expansion and dotted paths for config files
 examples/            # example adapter configs
 scenarios/           # scenario YAML (data, not code)
-schemas/             # exported JSON Schema for scenarios
+schemas/             # exported JSON Schemas for scenarios and reports
 scripts/             # maintenance scripts
 tests/
 ```

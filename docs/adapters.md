@@ -35,7 +35,8 @@ Let any other error propagate. It makes the result `inconclusive` or `invalid`, 
 
 ## Capabilities
 
-`capabilities()` returns the methods that work, plus `share` if `write` honours `MemoryItem.shared_with`.
+`capabilities()` returns the methods that work, plus `share` if `write` honours `MemoryItem.shared_with`. Leave out
+`reset` if the system cannot be emptied; see [ADR-004](adr/ADR-004-stores-that-keep-their-data.md).
 Methods it does not declare must raise `SkippedPath`. Scenarios that need them are then reported as
 `skipped`.
 
