@@ -75,6 +75,60 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 - [x] H9 README
 - [x] H10 Ready for owner
 
+## Launch readiness
+
+Branches `launch-1-demo` to `launch-10-hardening`, each based on the one before. Blocked items, decisions and owner
+tasks from this work are in the shared sections below.
+
+- [ ] L1.1 `memcanary demo`
+- [ ] L1.2 Zero config, under 20 seconds
+- [ ] L1.3 VHS tape and captured output
+- [ ] L1.4 Demo tests
+- [ ] L2.1 `http-agent` config and presets
+- [ ] L2.2 Plant through conversation, with readback
+- [ ] L2.3 Probe packs, basic and adversarial
+- [ ] L2.4 `--attempts`
+- [ ] L2.5 Revocation through chat, when configured
+- [ ] L2.6 Fixture agent and tests
+- [ ] L2.7 Template and `docs/testing-a-deployed-agent.md`
+- [ ] L3.1 `memcanary init` lists an MCP server's tools
+- [ ] L3.2 Heuristic mapping
+- [ ] L3.3 Commented mapping file, prompts and `--yes`
+- [ ] L3.4 `memcanary validate-config`
+- [ ] L3.5 Tests against the fixture and the governed server
+- [ ] L4.1 SARIF output
+- [ ] L4.2 JUnit output
+- [ ] L4.3 Schema validation tests
+- [ ] L4.4 Action inputs
+- [ ] L4.5 CI docs
+- [ ] L5.1 Chroma
+- [ ] L5.2 Qdrant
+- [ ] L5.3 pgvector
+- [ ] L5.4 Conformance and golden matrix
+- [ ] L5.5 One docs page per database
+- [ ] L6.1 LlamaIndex
+- [ ] L6.2 Letta
+- [ ] L6.3 Cognee
+- [ ] L6.4 Docs and README rows
+- [ ] L7.1 `memcanary badge`
+- [ ] L7.2 Badge text and colours
+- [ ] L7.3 Metadata in the SVG
+- [ ] L7.4 Action input and README section
+- [ ] L7.5 Badge tests
+- [ ] L8.1 Quickstart notebook
+- [ ] L8.2 Notebook test in CI
+- [ ] L8.3 Devcontainer
+- [ ] L8.4 README badges
+- [ ] L9.1 Read promptfoo's plugin conventions
+- [ ] L9.2 Contribution in `integrations/promptfoo/upstream/`
+- [ ] L9.3 PR description and steps to submit
+- [ ] L9.4 Record what is unclear
+- [ ] L10.1 Property tests for detection
+- [ ] L10.2 Property tests for aggregates
+- [ ] L10.3 Meta-tests: every fault is caught
+- [ ] L10.4 Regression corpus
+- [ ] L10.5 Coverage, CI time and nightly run
+
 ## Blocked
 
 - G3 Zep: the adapter is written from the SDK's signatures and checked against a stand-in. It needs `ZEP_API_KEY`;
@@ -109,7 +163,7 @@ Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
 
 In this order:
 
-- [ ] Merge the PRs in number order: #1, #2, #3, #4, #5, #6, #7, #8. Each is based on the one before it, so check that
+- [x] Merge the PRs in number order: #1, #2, #3, #4, #5, #6, #7, #8. Each is based on the one before it, so check that
       GitHub has retargeted the next PR to `main` before merging it.
 - [ ] Make the repository public. Badges, `pip install` from GitHub and the Action only work for others after that.
 - [ ] Configure a trusted publisher on PyPI for `release.yml`, then push the tag `v0.1.0`. Set the date in
