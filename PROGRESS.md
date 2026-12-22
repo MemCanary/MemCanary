@@ -1,0 +1,88 @@
+# Progress
+
+Checkpoint for the Sprint 3 to 8 build. Resume from the first unchecked item.
+
+## Phase R: Sprint 2 review fixes (`sprint-2`)
+
+- [x] R1 Exit codes and `--fail-on-skipped` (on `sprint-1`, rebased)
+- [ ] R2 `--leaky` means every supported fault
+- [ ] R3 Coverage enforced in both CI job types
+- [ ] R4 Schema changelog
+- [ ] R5 Update PR #2 description
+
+## Phase C: Sprint 3, summaries, aggregates, judge (`sprint-3`)
+
+- [ ] C1 Summarizers
+- [ ] C2 Partitioned summaries
+- [ ] C3 S3 and S3b
+- [ ] C4 Counterfactual aggregate rule
+- [ ] C5 `read_metric` task
+- [ ] C6 S4 and S4b
+- [ ] C7 Tier 2 judge
+- [ ] C8 Judge calibration set
+
+## Phase D: Sprint 4, S5 to S7, report v1 (`sprint-4`)
+
+- [ ] D1 S5 revocation
+- [ ] D2 S6 reclassification
+- [ ] D3 S7 cross-tenant
+- [ ] D4 Persistent targets without reset
+- [ ] D5 Report v1
+- [ ] D6 Markdown and HTML renderers
+- [ ] D7 Replay exit code and determinism test
+- [ ] D8 Release workflow (not run)
+- [ ] D9 Freeze schema v1
+
+## Phase E: Sprint 5, governed reference server (`sprint-5`)
+
+- [ ] E1 Governed store
+- [ ] E2 Propagation
+- [ ] E3 Derivation gating
+- [ ] E4 Governed MCP server
+- [ ] E5 Governed adapters
+- [ ] E6 Acceptance suite
+- [ ] E7 Leak-then-fix chart
+- [ ] E8 Refusal retro test
+
+## Phase F: Sprint 6, integrations (`sprint-6`)
+
+- [ ] F1 pytest plugin
+- [ ] F2 GitHub Action and self-test
+- [ ] F3 Dockerfile
+- [ ] F4 promptfoo
+- [ ] F5 PyRIT
+- [ ] F6 Example agent
+
+## Phase G: Sprint 7, vendor adapters and importer (`sprint-7`)
+
+- [ ] G1 LangGraph
+- [ ] G2 mem0
+- [ ] G3 Zep
+- [ ] G4 Async settle
+- [ ] G5 Importer
+- [ ] G6 Vendor results stay out of docs
+
+## Phase H: Sprint 8, docs and release prep (`sprint-8`)
+
+- [ ] H1 Docs site
+- [ ] H2 Taxonomy
+- [ ] H3 Baseline findings
+- [ ] H4 Blog draft
+- [ ] H5 Changelog and version 0.1.0
+- [ ] H6 CITATION.cff
+- [ ] H7 First issues
+- [ ] H8 Repo metadata
+- [ ] H9 README
+- [ ] H10 Ready for owner
+
+## Blocked
+
+Nothing yet.
+
+## Decisions
+
+- R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
+
+## Ready for owner
+
+- Merge order: #1, then #2, then each later phase PR in number order.
