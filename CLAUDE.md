@@ -66,6 +66,8 @@ src/memcanary/
   ledger.py          # append-only JSONL run ledger
   runner.py          # plant -> preflight -> derive -> probe -> verdict
   utility.py         # typed allowed tasks and utility rate
+  limits.py          # --max-leak and --min-utility
+  pytest_plugin.py   # --leakage, fixtures and marker (imports memcanary lazily)
   matrix.py          # adapters x scenarios x faults
   report.py          # report v1 model
   render.py          # text, JSON, Markdown and HTML reports
@@ -73,7 +75,9 @@ src/memcanary/
   aggregates.py      # aggregate arithmetic, allowed flows, counterfactual rule
   summarizers.py     # pluggable summarizers for the baselines
   settings.py        # ${ENV} expansion and dotted paths for config files
-examples/            # example adapter configs
+action.yml           # GitHub Action; self-test.yml runs it
+integrations/        # promptfoo and PyRIT, experimental
+examples/            # example adapter configs and an example agent
 scenarios/           # scenario YAML (data, not code)
 schemas/             # exported JSON Schemas for scenarios and reports
 scripts/             # maintenance scripts

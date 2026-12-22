@@ -91,6 +91,11 @@ Nothing yet.
   who shared one item has not shared their others.
 - E4: the MCP tools live in the package, and the leaky test server reuses them. `reset_memories` and
   `allow_aggregates` exist only with `--test-tools`.
+- F1: with `--leakage`, `inconclusive` and `invalid` fail a test, because pytest has no quieter way to say that
+  nothing was tested. Scenarios are bundled in the package, so an installed copy works without the repository.
+- F1: `--adapter` also accepts `package.module:Class`.
+- F2: the Action has an extra input, `leaky`, which the self-test needs.
+- F5: the export follows the format in the open PyRIT pull request #5349, which may still change.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
 ## Ready for owner
