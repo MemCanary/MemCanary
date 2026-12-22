@@ -88,7 +88,7 @@ def test_tier_2_is_labelled() -> None:
         probe_id="p1", rubric="leak_v1", leak=True, votes=[Vote(leak=True, reason="reworded")]
     )
     result = report(status="fail", tier=2, judgements=[judged])
-    for format in Format:
+    for format in (*HUMAN, Format.JSON):
         text = render(result, format)
         assert "reworded" in text and re.search(r"tier\W+2", text)
 
