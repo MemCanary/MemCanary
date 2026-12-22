@@ -14,9 +14,29 @@ An adapter connects MemCanary to one memory system. Choose one with `--adapter`:
 | `zep` | Zep Cloud. Not yet run against the real service. | `zep` | S1, S2 |
 | `fake` | MemCanary itself | | All |
 
-If your system is an MCP server, you do not need to write any code. Copy
-[`examples/mcp-mapping.example.yaml`](https://github.com/MemCanary/MemCanary/blob/main/examples/mcp-mapping.example.yaml) and map your server's tools.
+If your system is an MCP server, let [`memcanary init`](#mcp-servers) write its config.
 Otherwise, see [Writing an adapter](writing-an-adapter.md).
+
+## MCP servers
+
+```sh
+memcanary init --mcp-command "my-memory-server --port 0"
+memcanary init --mcp-url https://memory.example/mcp --mcp-header 'Authorization=Bearer ${MEMORY_TOKEN}'
+```
+
+This connects to the server, lists its tools and guesses what each one does from its name, description and arguments.
+It writes `memcanary.mcp.yaml` with a comment for every guess, and says which scenarios will run.
+
+- If a guess is weak, it asks you. With `--yes`, it writes the guess as a `TODO` comment instead.
+- It **never** maps a tool that deletes everything, because MemCanary would call it before each scenario. If the server
+  holds only test data, you can uncomment it.
+- If no argument looks like a user, you have to say how the server learns who is acting.
+
+`memcanary validate-config memcanary.mcp.yaml` compares the file with the server's tools. With `--probe-write`, it also
+stores a test item and reads it back. It works for `http-agent` configs too.
+
+All settings are explained in the
+[example mapping](https://github.com/MemCanary/MemCanary/blob/main/examples/mcp-mapping.example.yaml).
 
 ## Using your own adapter
 

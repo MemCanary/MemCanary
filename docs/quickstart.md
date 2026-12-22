@@ -28,12 +28,14 @@ Each run prints a report and writes it as an HTML page under `.memcanary/reports
 
 === "An MCP server"
 
-    Copy the [example mapping](https://github.com/MemCanary/MemCanary/blob/main/examples/mcp-mapping.example.yaml), name your server's tools in it, and run:
-
     ```sh
     pip install "memcanary[mcp] @ git+https://github.com/MemCanary/MemCanary"
-    memcanary run --adapter mcp --config my-mapping.yaml
+    memcanary init --mcp-command "my-memory-server"    # or --mcp-url https://...
+    memcanary validate-config memcanary.mcp.yaml
+    memcanary run --adapter mcp --config memcanary.mcp.yaml
     ```
+
+    [How `init` maps your tools](adapters.md#mcp-servers)
 
 === "A deployed agent"
 
