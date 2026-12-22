@@ -169,8 +169,7 @@ tasks from this work are in the shared sections below.
 - L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
 - L9: promptfoo already has `cross-session-leak`. Our plugin adds users and a check that the memory was stored, and
   reports an error if it was not.
-- L8: `nbclient` needs `ipykernel`, which is not on the approved list. `tests/test_notebook.py` runs the cells without
-  either. The notebook was also run once with the real `nbclient`, outside this repository.
+- L8: `nbclient` needs `ipykernel`, which the owner approved as a development dependency.
 - L7: a run that tested nothing gets a grey badge. Red would claim a leak, and yellow would claim that something passed.
 - L6: LlamaIndex uses our offline embedder and not `MockEmbedding`, which gives every text the same vector, so a search
   could not prefer the right item.
@@ -199,7 +198,7 @@ In this order:
 - [ ] Submit the promptfoo plugin: `integrations/promptfoo/upstream/HOW_TO_SUBMIT.md`.
 - [ ] Render the demo GIF with [vhs](https://github.com/charmbracelet/vhs): `vhs assets/demo.tape`. Then show
       `assets/demo.gif` in the README instead of the text output.
-- [ ] Decide whether to approve `ipykernel` as a development dependency, to test the notebook with `nbclient`.
+- [x] Decide whether to approve `ipykernel` as a development dependency, to test the notebook with `nbclient`.
 - [ ] Provide a model API key, to run the Letta and Cognee adapters with a real model.
 - [ ] Provide a Zep API key, to test that adapter for real.
 - [ ] Provide the MemLeak and PiSAs dataset files, to write their importers.
