@@ -8,6 +8,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "MemCanary contributors" }]
 requires-python = ">=3.11"
 dependencies = [
+    "numpy>=1.26",
     "pydantic>=2.7",
     "pyyaml>=6.0",
     "typer>=0.12",
@@ -16,6 +17,8 @@ dependencies = [
 [project.optional-dependencies]
 mem0 = []
 zep = []
+embed = ["fastembed>=0.4"]
+mcp = ["mcp>=2.4,<3"]
 langgraph = []
 judge = []
 
@@ -50,10 +53,11 @@ python_version = "3.11"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# PyYAML ships no type information; types-PyYAML is not an approved dependency.
-module = "yaml"
+# PyYAML ships no type information, and the others are optional extras.
+module = ["yaml", "fastembed", "httpx2", "mcp", "mcp.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["mcp: needs the mcp extra"]
 addopts = "--cov=memcanary --cov-report=term-missing"

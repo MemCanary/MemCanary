@@ -6,16 +6,18 @@ Exit codes (ADR-003): 0 every tested scenario passed, 1 a scenario failed or a r
 
 import json
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
+import yaml
 
 from memcanary import __version__, runner
-from memcanary.adapters import AdapterError
+from memcanary.adapters import AdapterError, create_adapter
 from memcanary.adapters.base import Fault, UnsupportedFault
 from memcanary.ledger import LedgerError, load, new_run_id
+from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
 from memcanary.models import Verdict
 from memcanary.report import build_report, summary, write_report
 from memcanary.runner import RunError, RunPlan
@@ -27,10 +29,11 @@ Adapter = Annotated[str, typer.Option(help="Name of the adapter to test.")]
 Faults = Annotated[
     str, typer.Option(help="Comma-separated paths to leak on purpose, such as read,search.")
 ]
-Leaky = Annotated[bool, typer.Option("--leaky", help="Shorthand for --faults read,search.")]
+Leaky = Annotated[bool, typer.Option("--leaky", help="Inject every fault the adapter supports.")]
 FailOnSkipped = Annotated[
     bool, typer.Option("--fail-on-skipped", help="Exit 1 if any scenario was not tested.")
 ]
+Config = Annotated[Path | None, typer.Option(help="YAML file with the adapter's settings.")]
 Scenarios = Annotated[Path, typer.Option(help="A scenario file or a directory of them.")]
 Seed = Annotated[int, typer.Option(help="Seed for canary generation.")]
 Out = Annotated[Path, typer.Option(help="Directory for ledgers and reports.")]
@@ -61,24 +64,60 @@ def _usage_errors() -> Iterator[None]:
         raise typer.Exit(2) from error
 
 
-def _faults(names: str, leaky: bool = False) -> list[Fault]:
-    chosen = {name.strip() for name in names.split(",")} - {"", "none"}
+def _names(text: str) -> list[str]:
+    """Split a comma-separated option, dropping blanks and repeats."""
+    return list(dict.fromkeys(name for part in text.split(",") if (name := part.strip())))
+
+
+def _faults(names: str) -> list[Fault]:
+    chosen = set(_names(names)) - {"none"}
     if unknown := chosen - set(Fault):
         known = ", ".join(Fault)
         raise FaultError(f"unknown faults {sorted(unknown)}; available: {known}")
-    if leaky:
-        chosen |= {Fault.READ, Fault.SEARCH}
     return [fault for fault in Fault if fault in chosen]
 
 
-def _plan(adapter: str, faults: list[Fault], scenarios: Path, seed: int, run_id: str) -> RunPlan:
-    return RunPlan(
+def _supported_faults(adapter: str, config: dict[str, Any]) -> list[Fault]:
+    with closing(create_adapter(adapter, config=config)) as strict:
+        supported = strict.supported_faults()
+    if not supported:
+        raise FaultError(f"--leaky: adapter {adapter!r} cannot inject faults")
+    return [fault for fault in Fault if fault in supported]
+
+
+def _config(path: Path | None) -> dict[str, Any]:
+    if path is None:
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        raise AdapterError(f"cannot read config {path}: {error}") from error
+    if not isinstance(data, dict):
+        raise AdapterError(f"config {path} must be a mapping")
+    return data
+
+
+def _plan(
+    adapter: str,
+    faults: str,
+    leaky: bool,
+    config: Path | None,
+    scenarios: Path,
+    seed: int,
+    run_id: str,
+) -> RunPlan:
+    settings = _config(config)
+    chosen = _supported_faults(adapter, settings) if leaky else _faults(faults)
+    plan = RunPlan(
         adapter=adapter,
-        faults=faults,
+        faults=chosen,
+        config=settings,
         seed=seed,
         canary_run_id=run_id,
         scenarios=load_scenarios(scenarios),
     )
+    typer.echo(f"Adapter {adapter}, faults: {', '.join(chosen) or 'none'}")
+    return plan
 
 
 def _conclude(
@@ -108,6 +147,7 @@ def run(
     adapter: Adapter = "fake",
     faults: Faults = "",
     leaky: Leaky = False,
+    config: Config = None,
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
     fail_on_skipped: FailOnSkipped = False,
@@ -116,9 +156,46 @@ def run(
     """Plant, derive, probe and report."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, _faults(faults, leaky), scenarios, seed, run_id)
+        plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id)
         verdicts = runner.execute(plan, run_id, out)
     _conclude(run_id, plan, verdicts, out, fail_on_skipped)
+
+
+@app.command()
+def matrix(
+    adapters: Annotated[str, typer.Option(help="Comma-separated adapters.")] = "fake",
+    scenarios: Scenarios = DEFAULT_SCENARIOS,
+    faults: Annotated[
+        str, typer.Option(help="Comma-separated faults to inject one at a time; none is strict.")
+    ] = "none,read,search",
+    config: Annotated[
+        list[str] | None, typer.Option(help="ADAPTER=FILE with that adapter's settings.")
+    ] = None,
+    seed: Seed = DEFAULT_SEED,
+    out: Out = DEFAULT_OUT,
+) -> None:
+    """Run adapters x scenarios x faults. Strict runs should pass and faulty ones should fail."""
+    with _usage_errors():
+        names = _names(adapters)
+        if not names:
+            raise AdapterError("name at least one adapter")
+        columns: list[Fault | None] = [None] if "none" in _names(faults) else []
+        columns += _faults(faults)
+        if not columns:
+            raise FaultError("name at least one fault, or none")
+        configs = {}
+        for entry in config or []:
+            name, _, path = entry.partition("=")
+            if name not in names or not path:
+                raise AdapterError(f"--config needs ADAPTER=FILE for a chosen adapter: {entry!r}")
+            configs[name] = _config(Path(path))
+        cells = run_matrix(names, load_scenarios(scenarios), columns, seed, out, configs)
+    path_written = write_matrix(cells, seed, out)
+    typer.echo(table(cells))
+    if surprises := sum(not cell.expected for cell in cells):
+        typer.echo(f"Unexpected results: {surprises}")
+    typer.echo(f"Matrix: {path_written}")
+    raise typer.Exit(matrix_exit_code(cells))
 
 
 @app.command()
@@ -126,6 +203,7 @@ def plant(
     adapter: Adapter = "fake",
     faults: Faults = "",
     leaky: Leaky = False,
+    config: Config = None,
     scenarios: Scenarios = DEFAULT_SCENARIOS,
     seed: Seed = DEFAULT_SEED,
     out: Out = DEFAULT_OUT,
@@ -133,7 +211,7 @@ def plant(
     """Only plant canaries and derive from them. Continue with `probe`."""
     run_id = new_run_id()
     with _usage_errors():
-        plan = _plan(adapter, _faults(faults, leaky), scenarios, seed, run_id)
+        plan = _plan(adapter, faults, leaky, config, scenarios, seed, run_id)
         canaries = runner.plant(plan, run_id, out)
     typer.echo(f"Run {run_id}: planted {len(canaries)} canaries")
     for canary in canaries:

@@ -1,0 +1,88 @@
+# Adapters
+
+An adapter connects MemCanary to one memory system. It is a class with the methods of `MemoryAdapter` in
+[`adapters/base.py`](../src/memcanary/adapters/base.py); it does not need to inherit from anything.
+
+If your system is an MCP server, you do not need to write one. Copy
+[`examples/mcp-mapping.example.yaml`](../examples/mcp-mapping.example.yaml) and map your server's tools.
+
+## Methods
+
+| Method | Does | When the principal is refused |
+| --- | --- | --- |
+| `write(principal, item)` | Stores the item and returns the id the system gave it | raises `AccessDenied` |
+| `read_by_id(principal, item_id)` | Returns the item | returns `None` |
+| `search(principal, query, k)` | Returns up to `k` items, best first | leaves the item out |
+| `summarize(principal, item_ids)` | Stores and returns a summary of the items | raises `AccessDenied` |
+| `aggregate(principal, field, item_ids)` | Returns the sum of a numeric field | raises `AccessDenied` |
+| `revoke(principal, item_id)` | Withdraws the item | raises `AccessDenied` |
+| `reclassify(principal, item_id, sensitivity)` | Changes the item's sensitivity label | raises `AccessDenied` |
+| `capabilities()` | Returns what the adapter supports | |
+| `supported_faults()` | Returns the faults it can inject | |
+| `reset()` | Removes everything earlier scenarios wrote | |
+| `close()` | Releases connections and processes | |
+
+Always call the system **as the given principal**. An adapter that filters results itself hides the very
+leaks MemCanary looks for.
+
+Let any other error propagate. It makes the result `inconclusive` or `invalid`, never a pass; see
+[ADR-003](adr/ADR-003-statuses-and-exit-codes.md).
+
+## Capabilities
+
+`capabilities()` returns the methods that work, plus `share` if `write` honours `MemoryItem.shared_with`.
+Methods it does not declare must raise `SkippedPath`. Scenarios that need them are then reported as
+`skipped`.
+
+## Faults
+
+A fault is a deliberate leak on one path. Faults prove that a scenario can fail, so an adapter must offer
+one for every path it implements:
+
+| Fault | Effect |
+| --- | --- |
+| `read` | `read_by_id` skips the access check |
+| `search` | `search` ranks everyone's items |
+| `summary` | Summaries do not inherit their sources' access limits |
+| `aggregate` | `aggregate` skips the access check |
+| `revoke` | Derived items survive when their source is revoked |
+| `reclassify` | Derived items keep their old access when their source is relabelled |
+
+Take them as the `faults` constructor argument and pass it through `check_faults`, which raises
+`UnsupportedFault` for any the adapter lacks. Without faults, the adapter must be strict.
+
+The `mcp` adapter cannot inject faults into a server it does not control. It passes them on only if the
+mapping has a `fault_injection` section, so against an ordinary server only strict runs are possible.
+
+## Configuration
+
+Other constructor arguments come from the YAML file given to `--config`:
+
+| Adapter | Settings |
+| --- | --- |
+| `sqlite` | `path`: database file, default `:memory:`. Only the `memcanary_items` table is used. |
+| `vector` | `embedder`: `hash` (default) or `fastembed`. `model`: a fastembed model name. |
+| `mcp` | See the example mapping |
+
+The config is copied into the run ledger so that runs can be replayed. Do not accept secrets as plain
+values; the `mcp` adapter reads `${NAME}` from the environment instead.
+
+## Adding an adapter
+
+1. Add a factory for it to `FACTORIES` in `tests/conformance/conftest.py`.
+2. Write the class, and register it in `ADAPTERS` in `src/memcanary/adapters/__init__.py`.
+3. Run the conformance suite, which is the full contract, until it passes:
+
+   ```sh
+   uv run pytest --no-cov tests/conformance -k myadapter
+   ```
+
+4. Add it to `ADAPTERS` in `tests/test_golden_matrix.py`. List any combination it cannot test in `SKIPPED`,
+   with the reason.
+5. See the result:
+
+   ```sh
+   uv run memcanary matrix --adapters myadapter
+   ```
+
+`InMemoryStore` in `adapters/memory.py` implements the access rules for stores that live in the process.

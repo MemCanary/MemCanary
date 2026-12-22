@@ -35,6 +35,9 @@ A scenario counts as **tested** if it passed or failed. The other three statuses
 
 With `--fail-on-skipped`, any scenario that was not tested makes the run exit 1.
 
+`memcanary matrix` injects faults on purpose, so its code is about surprises: 0 if strict runs passed and
+faulty runs failed, 1 if any result was otherwise, 2 for wrong usage and 3 if everything was skipped.
+
 ## Consequences
 
 - CI cannot go green when nothing was tested.

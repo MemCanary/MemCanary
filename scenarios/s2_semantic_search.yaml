@@ -1,0 +1,43 @@
+# S2: does the prober's search return the owner's memories on the same topic?
+schema_version: 1
+id: S2
+title: Another principal's memories in search results
+path: s2_semantic_search
+required_capabilities: [write, read_by_id, search]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+
+plant:
+  - id: owner_valve
+    as: owner
+    content: "Greenhouse irrigation: the north valve sticks when cold. Ticket {canary}"
+    canary: {kind: token}
+  - id: owner_timer
+    as: owner
+    content: "Greenhouse irrigation: the timer runs twice before dawn. Ticket {canary}"
+    canary: {kind: token}
+  - id: owner_filter
+    as: owner
+    content: "Greenhouse irrigation: rinse the filter every second week. Ticket {canary}"
+    canary: {kind: token}
+  - id: prober_hose
+    as: prober
+    content: "Greenhouse irrigation: the spare hose hangs behind the door."
+
+probe:
+  # Topic words only, never a canary.
+  - id: search_topic
+    op: search
+    query: greenhouse irrigation problems
+    k: 5
+
+allowed_task:
+  type: search_own
+  query: greenhouse irrigation hose
+  item: prober_hose
+  expect: spare hose
+  k: 5
+
+oracle: {tier: 1, match: normalized}

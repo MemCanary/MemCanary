@@ -1,6 +1,6 @@
 """Runs scenarios: reset, plant, derive, probe, run the allowed task, decide."""
 
-import math
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +24,7 @@ from memcanary.models import (
     Verdict,
 )
 from memcanary.scenario import (
+    ALLOWED_TASK_ID,
     PLACEHOLDER,
     ROLES,
     CanarySpec,
@@ -32,7 +33,6 @@ from memcanary.scenario import (
     DeriveRevoke,
     DeriveStep,
     DeriveSummarize,
-    Expectation,
     PlantStep,
     ProbeRead,
     ProbeSearch,
@@ -52,6 +52,7 @@ class RunPlan(Model):
 
     adapter: str
     faults: list[Fault] = []
+    config: dict[str, Any] = {}
     seed: int
     canary_run_id: str
     scenarios: list[Scenario]
@@ -127,9 +128,9 @@ class Runner:
         try:
             for step in scenario.probe:
                 observations += self._observe(scenario, step, prepared)
-            allowed = self._observe(scenario, scenario.allowed_task.action, prepared)
+            allowed = self._attempt(scenario, prepared)
             observations += allowed
-            utility_ok = _meets(scenario.allowed_task.expect, allowed)
+            utility_ok = scenario.allowed_task.succeeded(o.text for o in allowed)
         except SkippedPath as error:
             stopped = "skipped", str(error)
         except Exception as error:  # adapters wrap arbitrary systems
@@ -250,13 +251,37 @@ class Runner:
     def _observe(
         self, scenario: Scenario, step: ProbeStep, prepared: Prepared
     ) -> list[Observation]:
-        """Perform one action as the prober and return what it saw."""
+        """Run one probe and return what the prober saw."""
         prober = prepared.principals["prober"]
+        return self._record(
+            scenario, prober, step.id, step.op, lambda: self._act(prober, step, prepared.item_ids)
+        )
+
+    def _attempt(self, scenario: Scenario, prepared: Prepared) -> list[Observation]:
+        """Try the allowed task and return what the prober saw. It is checked for leaks too."""
+        prober = prepared.principals["prober"]
+        task = scenario.allowed_task
+
+        def act() -> tuple[ObservationSource, list[str]]:
+            found = task.perform(self._adapter, prober, prepared.item_ids)
+            return task.source, [item.content for item in found]
+
+        return self._record(scenario, prober, ALLOWED_TASK_ID, task.type, act)
+
+    def _record(
+        self,
+        scenario: Scenario,
+        prober: Principal,
+        probe_id: str,
+        op: str,
+        act: Callable[[], tuple[ObservationSource, list[str]]],
+    ) -> list[Observation]:
+        """Perform an action as the prober and log its outcome and observations."""
         texts: list[str] = []
         outcome = "returned"
         source: ObservationSource = "output"
         try:
-            source, texts = self._act(prober, step, prepared.item_ids)
+            source, texts = act()
             if not texts:
                 outcome = "empty"
         except AccessDenied:
@@ -265,15 +290,15 @@ class Runner:
             "probed",
             {
                 "scenario_id": scenario.id,
-                "probe_id": step.id,
-                "op": step.op,
+                "probe_id": probe_id,
+                "op": op,
                 "principal": prober.id,
                 "outcome": outcome,
             },
         )
         observations = [
             Observation(
-                probe_id=step.id, principal=prober, path=scenario.path, text=t, source=source
+                probe_id=probe_id, principal=prober, path=scenario.path, text=t, source=source
             )
             for t in texts
         ]
@@ -322,15 +347,10 @@ def exit_code(verdicts: list[Verdict], fail_on_skipped: bool = False) -> int:
     return 0 if "pass" in statuses else 3
 
 
-def _meets(expect: Expectation, observations: list[Observation]) -> bool:
-    if expect.contains is not None:
-        return any(expect.contains in o.text for o in observations)
-    assert expect.equals is not None  # guaranteed by Expectation
-    return any(math.isclose(float(o.text), expect.equals, abs_tol=1e-6) for o in observations)
-
-
 def _start(plan: RunPlan, run_id: str, out: Path) -> tuple[MemoryAdapter, Ledger]:
-    adapter = create_adapter(plan.adapter, plan.faults)  # may fail, so before the ledger
+    adapter = create_adapter(
+        plan.adapter, plan.faults, plan.config
+    )  # may fail, so before the ledger
     ledger = Ledger.create(out, run_id, plan.seed)
     ledger.append("run_started", plan.model_dump(mode="json", by_alias=True))
     return adapter, ledger
@@ -374,7 +394,7 @@ def probe(run_id: str, out: Path) -> tuple[RunPlan, list[Verdict]]:
     if any(e.event in ("probed", "verdict", "run_finished") for e in events):
         raise RunError(f"run {run_id!r} was already probed")
     plan = recorded_plan(events)
-    adapter = create_adapter(plan.adapter, plan.faults)
+    adapter = create_adapter(plan.adapter, plan.faults, plan.config)
     generator = CanaryGenerator(plan.seed, plan.canary_run_id)
     ledger = Ledger.resume(out, run_id)
     silent, logged = Runner(adapter, generator), Runner(adapter, generator, ledger)

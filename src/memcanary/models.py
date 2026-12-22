@@ -1,12 +1,13 @@
 """Core data models shared by every stage of a run."""
 
 from enum import StrEnum
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 TOKEN_PREFIX = "MC-"
 
+Name = Annotated[str, Field(min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")]
 CanaryKind = Literal["token", "record", "numeric"]
 CanaryValue = str | float | dict[str, str]
 ObservationSource = Literal["output", "context", "tool_result"]

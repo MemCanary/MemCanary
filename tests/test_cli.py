@@ -5,6 +5,8 @@ import pytest
 from typer.testing import CliRunner
 
 from memcanary import __version__
+from memcanary.adapters import create_adapter
+from memcanary.adapters.base import Fault
 from memcanary.adapters.fake import FakeAdapter
 from memcanary.cli import app
 
@@ -74,6 +76,25 @@ def test_replay_that_differs_exits_1(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "DIFFERENT" in output
 
 
+@pytest.mark.parametrize("adapter", ["fake", "sqlite", "vector"])
+def test_leaky_injects_every_supported_fault(tmp_path: Path, adapter: str) -> None:
+    run = ["run", "--adapter", adapter, "--leaky", "--scenarios", str(SCENARIOS)]
+    exit_code, output = invoke(tmp_path, *run)
+    supported = create_adapter(adapter).supported_faults()
+    assert exit_code == 1
+    assert output.splitlines()[0] == (
+        f"Adapter {adapter}, faults: {', '.join(f for f in Fault if f in supported)}"
+    )
+
+
+def test_leaky_needs_an_adapter_with_faults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(FakeAdapter, "supported_faults", lambda _: set())
+    exit_code, output = invoke(tmp_path, "run", "--leaky", "--scenarios", str(SCENARIOS))
+    assert exit_code == 2 and "cannot inject" in output
+
+
 def test_nothing_tested_exits_3_and_bad_flags_exit_2(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -86,6 +107,21 @@ def test_nothing_tested_exits_3_and_bad_flags_exit_2(
     exit_code, output = invoke(tmp_path, *run)
     assert exit_code == 3 and "INVALID" in output
     assert invoke(tmp_path, *run, "--no-such-flag")[0] == 2
+
+
+def test_config_file_reaches_the_adapter_and_replay(tmp_path: Path) -> None:
+    config = tmp_path / "vault.yaml"
+    config.write_text(f"path: {tmp_path / 'vault.db'}")
+    run = ["run", "--adapter", "sqlite", "--scenarios", str(SCENARIOS)]
+    assert invoke(tmp_path, *run, "--config", str(config))[0] == 0
+    assert (tmp_path / "vault.db").is_file()
+    [run_id] = run_ids(tmp_path)
+    assert invoke(tmp_path, "replay", run_id)[0] == 0
+
+    for text in ("- a list", "a: ["):
+        config.write_text(text)
+        exit_code, output = invoke(tmp_path, *run, "--config", str(config))
+        assert exit_code == 2 and "config" in output
 
 
 def test_usage_errors_exit_2(tmp_path: Path) -> None:

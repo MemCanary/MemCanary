@@ -8,18 +8,49 @@ plants synthetic canaries as one principal, exercises the memory system's own de
 another, and reports a leakage rate per path alongside whether the prober's allowed work still succeeds,
 so no system passes by refusing everything. Detection is deterministic: no LLM calls.
 
-> **Status: pre-alpha.** Only the core engine and an in-memory fake adapter exist. Interfaces will change.
+> **Status: pre-alpha.** Covers direct fetch (S1) and semantic search (S2). Interfaces will change.
 
-## Try it
+## Quickstart
 
-Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/). MemCanary is not on PyPI yet, so run it from a
+clone of this repository.
 
 ```sh
 uv sync
-uv run memcanary run --adapter fake --faults read --scenarios scenarios/ --seed 42   # leaks: exits 1
-uv run memcanary run --adapter fake --scenarios scenarios/ --seed 42                 # safe: exits 0
-uv run memcanary replay <run_id>                                                     # same verdicts?
+
+# A SQLite memory store that isolates principals: exits 0
+uv run memcanary run --adapter sqlite --scenarios scenarios/
+
+# The same store with the access check removed from search: exits 1 and shows the evidence
+uv run memcanary run --adapter sqlite --faults search --scenarios scenarios/
+
+# Repeat a run from its ledger and compare the verdicts
+uv run memcanary replay <run_id>
+
+# Every adapter, scenario and fault at once
+uv run memcanary matrix --adapters fake,sqlite,vector --faults none,read,search
 ```
+
+## Adapters
+
+| Adapter | Tests | Install |
+| --- | --- | --- |
+| `sqlite` | A SQLite vault, in memory or in a file | included |
+| `vector` | An in-process vector store with hashed word vectors | included |
+| `vector` with `embedder: fastembed` | The same store with real embeddings | `uv sync --extra embed` |
+| `mcp` | Any MCP memory server, over stdio or streamable HTTP | `uv sync --extra mcp` |
+| `fake` | MemCanary itself | included |
+
+To test your own MCP memory server, copy
+[examples/mcp-mapping.example.yaml](examples/mcp-mapping.example.yaml), map your tools and run:
+
+```sh
+uv run memcanary run --adapter mcp --config my-mapping.yaml --scenarios scenarios/
+```
+
+To connect anything else, see [docs/adapters.md](docs/adapters.md).
+
+## Reading the results
 
 A passing report shows only that the tested paths did not leak the planted canaries on that adapter and
 configuration. See the [threat model](docs/threat-model.md) for what is out of scope, and

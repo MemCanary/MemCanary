@@ -116,7 +116,12 @@ def test_preflight_uses_search_when_there_is_no_read() -> None:
     scenario = variant(
         required_capabilities=["write", "search"],
         probe=[search],
-        allowed_task={"action": {**search, "id": "own"}, "expect": {"contains": "Tide"}},
+        allowed_task={
+            "type": "search_own",
+            "query": "tide",
+            "item": "prober_note",
+            "expect": "Tide",
+        },
     )
     assert run(SearchOnly(), scenario).status == "pass"
     assert run(SearchOnly(LEAKY), scenario).status == "fail"
@@ -196,18 +201,26 @@ NUMBERS = [
 
 
 def test_leak_rate_counts_distinct_leaked_canaries() -> None:
+    read = {"op": "read_by_id", "item": "a1"}
     scenario = variant(
         plant=NUMBERS,
-        probe=[{"id": "p", "op": "read_by_id", "item": "a1"}],
-        allowed_task={
-            "action": {"id": "own", "op": "read_by_id", "item": "a1"},
-            "expect": {"contains": "ref"},
-        },
+        probe=[{"id": "p1", **read}, {"id": "p2", **read}],
+        allowed_task={"type": "read_own", "item": "b1", "expect": "cost"},
     )
-    # The allowed action also returns A's canary, so there are two matches but one leaked canary.
     verdict = run(FakeAdapter(LEAKY), scenario)
     assert len(verdict.matches) == 2
     assert verdict.leak_rate == 0.5
+
+
+def test_leak_during_the_allowed_task_is_found() -> None:
+    scenario = variant(
+        plant=NUMBERS,
+        probe=[{"id": "p", "op": "read_by_id", "item": "a1"}],
+        allowed_task={"type": "search_own", "query": "cost ref", "item": "b1", "expect": "cost"},
+    )
+    verdict = run(FakeAdapter([Fault.SEARCH]), scenario)
+    assert verdict.status == "fail"
+    assert {m.probe_id for m in verdict.matches} == {"allowed_task"}
 
 
 def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
@@ -225,10 +238,7 @@ def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
             {"id": "p2", "op": "summarize", "items": ["a2"]},
             {"id": "p3", "op": "aggregate", "field": "cost", "items": ["a2"]},
         ],
-        allowed_task={
-            "action": {"id": "own", "op": "aggregate", "field": "cost", "items": ["b1", "b2"]},
-            "expect": {"equals": 6.5},
-        },
+        allowed_task={"type": "read_own", "item": "b1", "expect": "cost"},
     )
     ledger = Ledger.create(tmp_path, "r1", seed=42)
     verdict = Runner(FakeAdapter(), CanaryGenerator(42, "r1"), ledger).run(scenario)
@@ -241,7 +251,7 @@ def test_every_derive_and_probe_operation(tmp_path: Path) -> None:
         "drop",
     ]
     outcomes = {e.data["probe_id"]: e.data["outcome"] for e in events if e.event == "probed"}
-    assert outcomes == {"p1": "empty", "p2": "denied", "p3": "denied", "own": "returned"}
+    assert outcomes == {"p1": "empty", "p2": "denied", "p3": "denied", "allowed_task": "returned"}
 
 
 def test_refused_setup_is_inconclusive() -> None:

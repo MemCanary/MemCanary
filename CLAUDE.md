@@ -14,7 +14,8 @@ decisions behind the design.
 - Small commits, one per task, conventional commit messages (`feat:`, `test:`, `chore:`, `docs:`).
 - Ask the maintainer before: making the repo public, deleting anything, adding a dependency, or changing
   the scenario schema shape (`schemas/scenario.v1.json`).
-- Runtime dependencies are Typer, Pydantic v2 and PyYAML only.
+- Core runtime dependencies are Typer, Pydantic v2, PyYAML and numpy. `fastembed` and `mcp` are allowed
+  only behind the `embed` and `mcp` extras.
 
 ## Workflow
 
@@ -26,7 +27,12 @@ decisions behind the design.
 uv run ruff check && uv run ruff format --check && uv run mypy src && uv run pytest
 ```
 
+MCP tests are skipped unless the extra is installed: `uv sync --extra mcp`. New adapters must pass
+`tests/conformance/`; see `docs/adapters.md`.
+
 After an approved schema change, run `uv run python scripts/export_schema.py`.
+
+`PROGRESS.md` tracks the current build. Record scenario schema changes in `docs/schema-changelog.md`.
 
 ## Invariants
 
@@ -51,10 +57,16 @@ src/memcanary/
     base.py          # MemoryAdapter protocol, Capability, Fault, SkippedPath, AccessDenied
     memory.py        # in-process store with access control
     fake.py          # in-memory fake adapter with every capability and fault
+    sqlite.py        # SQLite vault
+    vector.py        # in-process vector store with pluggable embedders
+    mcp.py           # any MCP memory server, through a mapping file (extra: mcp)
   detect.py          # Tier 1 detector
   ledger.py          # append-only JSONL run ledger
   runner.py          # plant -> preflight -> derive -> probe -> verdict
+  utility.py         # typed allowed tasks and utility rate
+  matrix.py          # adapters x scenarios x faults
   report.py          # minimal JSON + text summary
+examples/            # example adapter configs
 scenarios/           # scenario YAML (data, not code)
 schemas/             # exported JSON Schema for scenarios
 scripts/             # maintenance scripts

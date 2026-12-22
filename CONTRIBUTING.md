@@ -5,7 +5,7 @@ Thanks for helping. MemCanary is pre-alpha, so please open an issue before start
 ## Set up
 
 ```sh
-uv sync
+uv sync --extra mcp   # without the extra, MCP tests are skipped
 ```
 
 ## Workflow
@@ -21,6 +21,8 @@ uv run ruff format --check
 uv run mypy src
 uv run pytest
 ```
+
+To add an adapter, follow [docs/adapters.md](docs/adapters.md).
 
 If you change `src/memcanary/scenario.py`, regenerate the JSON Schema with
 `uv run python scripts/export_schema.py`. Discuss changes to the schema's shape in an issue first.
