@@ -29,6 +29,7 @@ jobs:
           leaky: true
           sarif: true
           junit-path: memcanary.xml
+          badge-path: memcanary-badge.svg
       - name: The leaky store was caught
         env:
           OUTCOME: ${{ steps.leaky.outcome }}
@@ -40,12 +41,14 @@ jobs:
         run: |
           test "$(jq '.runs[0].results | length' "$SARIF")" = 9
           test "$(grep -c '<failure' memcanary.xml)" = 9
+          grep -q 'MemCanary: 0/7 paths pass' memcanary-badge.svg
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: reports
           path: |
             ${{ steps.leaky.outputs.sarif-file }}
             memcanary.xml
+            memcanary-badge.svg
 
   own-adapter:
     runs-on: ubuntu-latest

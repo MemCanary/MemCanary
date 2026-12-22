@@ -23,6 +23,7 @@ everything.
 | `python-version` | `3.13` | |
 | `sarif` | `false` | Writes a SARIF file. Its path is in the `sarif-file` output. |
 | `junit-path` | | Where to write a JUnit report |
+| `badge-path` | | Where to write a [badge](reports.md#badge) |
 | `leaky` | `false` | Switches on every leak the adapter can simulate, to see the check fail |
 
 The report appears in the job summary. The `exit-code` output has the code from the table below. The summary

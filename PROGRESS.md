@@ -110,11 +110,11 @@ tasks from this work are in the shared sections below.
 - [x] L6.2 Letta
 - [x] L6.3 Cognee
 - [x] L6.4 Docs and README rows
-- [ ] L7.1 `memcanary badge`
-- [ ] L7.2 Badge text and colours
-- [ ] L7.3 Metadata in the SVG
-- [ ] L7.4 Action input and README section
-- [ ] L7.5 Badge tests
+- [x] L7.1 `memcanary badge`
+- [x] L7.2 Badge text and colours
+- [x] L7.3 Metadata in the SVG
+- [x] L7.4 Action input and README section
+- [x] L7.5 Badge tests
 - [ ] L8.1 Quickstart notebook
 - [ ] L8.2 Notebook test in CI
 - [ ] L8.3 Devcontainer
@@ -167,6 +167,7 @@ tasks from this work are in the shared sections below.
 - L3: `validate-config` problems exit with 2, as they are configuration errors.
 - L4: the CI page stays at `docs/ci.md`, because other pages and the README link to it.
 - L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
+- L7: a run that tested nothing gets a grey badge. Red would claim a leak, and yellow would claim that something passed.
 - L6: LlamaIndex uses our offline embedder and not `MockEmbedding`, which gives every text the same vector, so a search
   could not prefer the right item.
 - L6: Letta and Cognee ran for real with `tests/fixtures/model_server.py` in place of a model API. They are strict-only.

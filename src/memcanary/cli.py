@@ -10,6 +10,7 @@ import sys
 import webbrowser
 from collections.abc import Iterator, Mapping
 from contextlib import closing, contextmanager
+from enum import StrEnum
 from importlib.resources import files
 from pathlib import Path
 from types import MappingProxyType
@@ -21,6 +22,7 @@ from pydantic import ValidationError
 from memcanary import __version__, runner
 from memcanary.adapters import AdapterError, create_adapter, read_config
 from memcanary.adapters.base import Capability, Fault, MemoryAdapter, UnsupportedFault
+from memcanary.badge import to_endpoint, to_svg
 from memcanary.canary import CanaryGenerator
 from memcanary.demo import DEMO_OUT, can_open_browser, run_demo
 from memcanary.demo import to_html as demo_html
@@ -33,7 +35,7 @@ from memcanary.limits import Limits
 from memcanary.matrix import matrix_exit_code, run_matrix, table, write_matrix
 from memcanary.models import MemoryItem, Principal
 from memcanary.render import RESET_NOTE, Format, render, write_report
-from memcanary.report import report_from_ledger
+from memcanary.report import Report, report_from_ledger
 from memcanary.runner import DEFAULT_OUT, RunError, RunPlan
 from memcanary.scenario import ScenarioError, bundled_scenarios, load_scenarios, scenario_files
 
@@ -370,6 +372,36 @@ def report(
     with _usage_errors():
         result = report_from_ledger(load(run_id, out), out)
     typer.echo(render(result, format))
+
+
+class BadgeFormat(StrEnum):
+    SVG = "svg"
+    SHIELDS_ENDPOINT = "shields-endpoint"
+
+
+@app.command()
+def badge(
+    report: Annotated[Path, typer.Argument(help="A JSON report.")],
+    format: Annotated[
+        BadgeFormat, typer.Option(help="An image, or the data for a shields.io endpoint badge.")
+    ] = BadgeFormat.SVG,
+    out: Annotated[
+        Path | None, typer.Option(help="File to write. Default is memcanary-badge.svg or .json.")
+    ] = None,
+) -> None:
+    """Make a README badge from a JSON report."""
+    with _usage_errors():
+        try:
+            result = Report.model_validate_json(report.read_bytes())
+        except ValidationError as error:
+            raise RunError(f"{report} is not a MemCanary report in JSON") from error
+        except OSError as error:
+            raise RunError(f"cannot read {report}: {error.strerror}") from error
+    svg = format is BadgeFormat.SVG
+    out = out or Path("memcanary-badge.svg" if svg else "memcanary-badge.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text((to_svg if svg else to_endpoint)(result) + "\n", encoding="utf-8")
+    typer.echo(f"Wrote {out}")
 
 
 @app.command()
