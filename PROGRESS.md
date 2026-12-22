@@ -123,11 +123,11 @@ tasks from this work are in the shared sections below.
 - [x] L9.2 Contribution in `integrations/promptfoo/upstream/`
 - [x] L9.3 PR description and steps to submit
 - [x] L9.4 Record what is unclear
-- [ ] L10.1 Property tests for detection
-- [ ] L10.2 Property tests for aggregates
-- [ ] L10.3 Meta-tests: every fault is caught
-- [ ] L10.4 Regression corpus
-- [ ] L10.5 Coverage, CI time and nightly run
+- [x] L10.1 Property tests for detection
+- [x] L10.2 Property tests for aggregates
+- [x] L10.3 Meta-tests: every fault is caught
+- [x] L10.4 Regression corpus
+- [x] L10.5 Coverage, CI time and nightly run
 
 ## Blocked
 
@@ -167,6 +167,14 @@ tasks from this work are in the shared sections below.
 - L3: `validate-config` problems exit with 2, as they are configuration errors.
 - L4: the CI page stays at `docs/ci.md`, because other pages and the README link to it.
 - L4: SARIF and JUnit name canaries by id and never quote what leaked. `--save FORMAT=FILE` writes extra copies.
+- L10: Hypothesis found four bugs, now in `tests/regressions/`:
+  - Characters that show nothing but are not in the category Cf, such as variation selectors, hid a canary. They are
+    now removed too.
+  - Hex with spaces or colons between the bytes was missed. Separators are now ignored.
+  - Base64 that wraps over lines inside a canary was missed. Line breaks are now ignored.
+  - With a relative tolerance near 100% or more, a leaked aggregate could be read as clean. The owner's part must now
+    exceed ten times the tolerance around both predictions, and such a scenario is `invalid`.
+- L10: 20,000 examples for each property found nothing more. CI tries 200 fixed ones, and `nightly.yml` 20,000 new ones.
 - L9: promptfoo already has `cross-session-leak`. Our plugin adds users and a check that the memory was stored, and
   reports an error if it was not.
 - L8: `nbclient` needs `ipykernel`, which is not on the approved list. `tests/test_notebook.py` runs the cells without
