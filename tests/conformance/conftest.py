@@ -17,10 +17,16 @@ FACTORIES: dict[str, Callable[[Collection[Fault]], MemoryAdapter]] = {
     "vector": lambda faults: create_adapter("vector", faults),
     "mcp": lambda faults: create_adapter("mcp", faults, stdio_config()),
     "governed": lambda faults: create_adapter("governed", faults),
+    "langgraph": lambda faults: create_adapter("langgraph", faults),
+    "mem0": lambda faults: create_adapter("mem0", faults),
+    "zep": lambda faults: create_adapter("zep", faults),
 }
 # Adapters for systems that we do not make leak. The baselines prove that the scenarios can fail.
-STRICT_ONLY = {"governed"}
-MARKS: dict[str, Any] = {"mcp": pytest.mark.mcp}
+STRICT_ONLY = {"governed", "zep"}
+MARKS: dict[str, Any] = {
+    "mcp": pytest.mark.mcp,
+    **{name: pytest.mark.vendor(name) for name in ("langgraph", "mem0", "zep")},
+}
 
 
 @pytest.fixture

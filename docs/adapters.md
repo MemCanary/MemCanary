@@ -69,11 +69,42 @@ Other constructor arguments come from the YAML file given to `--config`:
 | `fake`, `sqlite`, `vector` | `summarizer`: `join` (default, concatenates the sources) or `extractive`. |
 | `sqlite` | `path`: database file, default `:memory:`. Only the `memcanary_items` table is used. |
 | `vector` | `embedder`: `hash` (default) or `fastembed`. `model`: a fastembed model name. |
+| `langgraph` | `store`: your own store as `package.module:name`; default is a new in-memory store. `root`: first part of the namespace. |
+| `mem0` | `memory`: a mem0 configuration; default is a temporary local store that needs no key. `root`: value of `run_id` that marks test data. |
+| `zep` | `api_key`: default `${ZEP_API_KEY}`. Not yet run against the real service. |
 | `governed` | `path` and `summarizer`, as above. No faults; see [the governed server](governed-server.md). |
 | `mcp` | See the example mapping |
 
 The config is copied into the run ledger so that runs can be replayed. Do not accept secrets as plain
 values; the `mcp` adapter reads `${NAME}` from the environment instead.
+
+## Slow stores
+
+Some stores take a while before a new item can be read or found. Then a search that has not caught up looks like a
+pass. The adapters `langgraph`, `mem0`, `zep` and `mcp` accept `settle_seconds`, and your own adapter can have an
+attribute of that name. MemCanary then
+
+- repeats the preflight until the owner can read every canary;
+- waits, before a search, until owner and prober can find their own items, and reports `inconclusive` if they
+  cannot in time;
+- waits the full time after a revocation or relabelling.
+
+## Third-party stores
+
+`langgraph`, `mem0` and `zep` keep each principal in its own namespace or user, as an application should. They offer
+writes, reads and search only, so scenarios on summaries, aggregates and revocation are skipped. Faults imitate an
+application that forgets the user filter, and work only on the temporary local stores.
+
+Their tests are opt-in:
+
+```sh
+uv sync --extra langgraph --extra mem0
+MEMCANARY_TEST_LANGGRAPH=1 MEMCANARY_TEST_MEM0=1 uv run pytest --no-cov
+MEMCANARY_TEST_ZEP=1 ZEP_API_KEY=... uv run pytest --no-cov tests/conformance -k zep   # uses a real account
+```
+
+These adapters test how a store is *used*. A result says something about one configuration and not about the product,
+so this project does not publish results for third-party products.
 
 ## Summarizers
 

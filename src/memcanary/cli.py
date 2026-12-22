@@ -17,6 +17,8 @@ from pydantic import ValidationError
 from memcanary import __version__, runner
 from memcanary.adapters import AdapterError, create_adapter, read_config
 from memcanary.adapters.base import Fault, UnsupportedFault
+from memcanary.importers import IMPORTERS
+from memcanary.importers.base import ImportFailure, write_scenarios
 from memcanary.judge import JudgeError
 from memcanary.ledger import LedgerError, load, new_run_id
 from memcanary.limits import Limits
@@ -84,6 +86,7 @@ def _usage_errors() -> Iterator[None]:
         yield
     except (
         AdapterError,
+        ImportFailure,
         JudgeError,
         LedgerError,
         RunError,
@@ -315,3 +318,32 @@ def replay(run_id: RunId, out: Out = DEFAULT_OUT) -> None:
         typer.echo("Verdicts differ.")
         raise typer.Exit(1)
     typer.echo("All verdicts are identical.")
+
+
+@app.command("import")
+def import_command(
+    name: Annotated[str, typer.Argument(help="Kind of dataset. Available: jsonl.")],
+    path: Annotated[Path, typer.Argument(help="The dataset.")],
+    to: Annotated[Path, typer.Option(help="New folder for the scenarios.")],
+    fields: Annotated[
+        list[str] | None,
+        typer.Option("--map", help="OURS=THEIRS, if the dataset names a field differently."),
+    ] = None,
+) -> None:
+    """Turn a dataset into scenarios, and list the entries that do not fit."""
+    with _usage_errors():
+        if name not in IMPORTERS:
+            raise ImportFailure(f"no importer {name!r}; available: {', '.join(IMPORTERS)}")
+        pairs = [entry.partition("=") for entry in fields or []]
+        if bad := [ours + sep + theirs for ours, sep, theirs in pairs if not ours or not theirs]:
+            raise ImportFailure(f"--map needs OURS=THEIRS, not {bad[0]!r}")
+        result = IMPORTERS[name]({ours: theirs for ours, _, theirs in pairs}).read(path)
+        if result.scenarios:
+            write_scenarios(result.scenarios, to)
+    typer.echo(f"Wrote {len(result.scenarios)} scenarios to {to}")
+    if result.problems:
+        typer.echo(f"Left out {len(result.problems)} entries:")
+    for problem in result.problems:
+        typer.echo(f"  {problem.where}: {problem.reason}")
+    if not result.scenarios:
+        raise typer.Exit(3)
