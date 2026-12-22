@@ -30,7 +30,7 @@ If you change `src/memcanary/scenario.py`, regenerate the JSON Schema with
 - **Synthetic data only.** No real names, emails, keys or customer data in code, fixtures or docs.
   Canaries come only from the canary generator.
 - New runtime dependencies need prior agreement in an issue.
-- A path that cannot be tested is reported as `skipped`, never as `pass`.
+- Nothing untested is reported as a `pass`.
 
 By contributing you agree that your work is licensed under [Apache-2.0](LICENSE) and that you will follow
 the [Code of Conduct](CODE_OF_CONDUCT.md).

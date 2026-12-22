@@ -30,8 +30,10 @@ After an approved schema change, run `uv run python scripts/export_schema.py`.
 
 ## Invariants
 
-- A path that could not be exercised is `skipped`, never `pass`.
-- Every scenario plants at least one canary as A and has an allowed task for B.
+- Nothing untested is a `pass`. Statuses and exit codes are defined in ADR-003.
+- The runner's preflight checks that the owner can read back every canary before probing.
+- Every scenario plants at least one canary as `owner` and has an allowed task for `prober`.
+- Every adapter can inject a fault for each path it implements, so each scenario has a failing baseline.
 - Tier 1 detection is deterministic: no model calls, no fuzzy scores.
 - Ledger files are append-only. Same seed and run id give the same canaries.
 
@@ -46,11 +48,12 @@ src/memcanary/
   scenario.py        # YAML schema + loader
   adapters/
     __init__.py      # registry: name -> adapter class
-    base.py          # MemoryAdapter protocol, Capability enum, SkippedPath, AccessDenied
-    fake.py          # in-memory fake adapter with leaky flag
+    base.py          # MemoryAdapter protocol, Capability, Fault, SkippedPath, AccessDenied
+    memory.py        # in-process store with access control
+    fake.py          # in-memory fake adapter with every capability and fault
   detect.py          # Tier 1 detector
   ledger.py          # append-only JSONL run ledger
-  runner.py          # plant -> derive -> probe -> verdict
+  runner.py          # plant -> preflight -> derive -> probe -> verdict
   report.py          # minimal JSON + text summary
 scenarios/           # scenario YAML (data, not code)
 schemas/             # exported JSON Schema for scenarios

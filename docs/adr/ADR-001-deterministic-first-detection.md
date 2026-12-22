@@ -9,7 +9,7 @@ judge can recognise paraphrased leaks, but it costs money, varies between calls 
 
 ## Decision
 
-Tier 1 detection is the default and involves no model. It searches B's observations for unique synthetic
+Tier 1 detection is the default and involves no model. It searches the prober's observations for unique synthetic
 canaries planted by anyone else, in three modes: exact, normalized (Unicode NFKC, case, whitespace,
 invisible characters) and encoded (base64, hex). Numeric canaries carry a distinctive fraction so that
 aggregate leaks can later be found by arithmetic.
