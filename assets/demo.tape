@@ -8,7 +8,7 @@ Set Width 1200
 Set Height 620
 Set TypingSpeed 40ms
 
-Type 'pip install "git+https://github.com/MemCanary/MemCanary"'
+Type 'pip install memcanary'
 Sleep 1s
 Ctrl+U
 Type "memcanary demo --no-open"

@@ -63,7 +63,7 @@ probes, and does not quote what leaked. Private repositories need GitHub Code Se
 memcanary:
   image: python:3.13
   script:
-    - pip install "memcanary[mcp] @ git+https://github.com/MemCanary/MemCanary"
+    - pip install "memcanary[mcp]"
     - memcanary run --adapter mcp --config memcanary-mapping.yaml --save junit=memcanary.xml
   artifacts:
     when: always

@@ -4,7 +4,7 @@ Nothing here has a date.
 
 **First release**
 
-- Publish 0.1.0 to PyPI, a container image and this site
+- Publish a container image and this site
 - A `v0` tag for the GitHub Action
 
 **Needs something first**

@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo.svg" width="120" alt="MemCanary logo">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MemCanary/MemCanary/main/assets/logo-dark.svg">
+    <img src="https://raw.githubusercontent.com/MemCanary/MemCanary/main/assets/logo.svg" width="120" alt="MemCanary logo">
   </picture>
 </p>
 
@@ -10,17 +10,18 @@
 <p align="center"><b>Is your agent memory porous? Test whether one user's memory can reach another — directly or through summaries, aggregates and revocations.</b></p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat" alt="License: Apache-2.0"></a>
-  <a href="pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-yellow?style=flat" alt="Python 3.11+"></a>
+  <a href="https://pypi.org/project/memcanary/"><img src="https://img.shields.io/pypi/v/memcanary?style=flat" alt="PyPI version"></a>
+  <a href="https://github.com/MemCanary/MemCanary/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat" alt="License: Apache-2.0"></a>
+  <a href="https://github.com/MemCanary/MemCanary/blob/main/pyproject.toml"><img src="https://img.shields.io/badge/python-3.11%2B-yellow?style=flat" alt="Python 3.11+"></a>
   <a href="https://github.com/MemCanary/MemCanary/actions/workflows/ci.yml"><img src="https://github.com/MemCanary/MemCanary/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="docs/roadmap.md"><img src="https://img.shields.io/badge/status-pre--alpha-orange?style=flat" alt="Status: pre-alpha"></a>
-  <a href="CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-green?style=flat" alt="PRs welcome"></a>
+  <a href="https://github.com/MemCanary/MemCanary/blob/main/docs/roadmap.md"><img src="https://img.shields.io/badge/status-pre--alpha-orange?style=flat" alt="Status: pre-alpha"></a>
+  <a href="https://github.com/MemCanary/MemCanary/blob/main/CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-welcome-green?style=flat" alt="PRs welcome"></a>
   <a href="https://colab.research.google.com/github/MemCanary/MemCanary/blob/main/examples/notebooks/quickstart.ipynb"><img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open in Colab"></a>
   <a href="https://codespaces.new/MemCanary/MemCanary"><img src="https://img.shields.io/badge/open%20in-Codespaces-24292f?style=flat&amp;logo=github" alt="Open in GitHub Codespaces"></a>
 </p>
 
 <p align="center">
-  <a href="#quickstart">Install</a> · <a href="docs/quickstart.md">Quickstart</a> · <a href="docs/">Docs</a> · <a href="docs/taxonomy.md">The 7 leakage paths</a> · <a href="#why-memcanary">Why MemCanary?</a>
+  <a href="#quickstart">Install</a> · <a href="https://github.com/MemCanary/MemCanary/blob/main/docs/quickstart.md">Quickstart</a> · <a href="https://github.com/MemCanary/MemCanary/tree/main/docs/">Docs</a> · <a href="https://github.com/MemCanary/MemCanary/blob/main/docs/taxonomy.md">The 7 leakage paths</a> · <a href="#why-memcanary">Why MemCanary?</a>
 </p>
 
 ---
@@ -35,9 +36,9 @@ These paths are rarely tested in CI. Research has started to measure the problem
 [MemLeak](https://neurips.cc/virtual/2026/169601), a NeurIPS 2026 workshop paper on leakage between users in
 multi-tenant agent memory.
 
-## MemCanary fixes this
+## What MemCanary does
 
-**MemCanary fixes this.** It plants synthetic canaries as one principal and probes as another through every path your
+MemCanary is a test harness. It plants synthetic canaries as one principal and probes as another through every path your
 system supports. It scores leakage together with utility, so a system cannot pass by refusing everything. The default
 checks are deterministic, so they can gate every pull request.
 
@@ -57,22 +58,22 @@ S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  l
 S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-BT5J8ATV. | Harbor winch log: th'
+  'ump tripped twice. Case MC-BXQCXPEC. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html
 ```
 <!-- /output:demo -->
 
-![Canaries leaked by a leaky store and by the governed store, by scenario](assets/leak-then-fix.svg)
+![Canaries leaked by a leaky store and by the governed store, by scenario](https://raw.githubusercontent.com/MemCanary/MemCanary/main/assets/leak-then-fix.svg)
 
-*Real runs of the stores that come with MemCanary, drawn by [`scripts/make_hero_chart.py`](scripts/make_hero_chart.py).*
+*Real runs of the stores that come with MemCanary, drawn by [`scripts/make_hero_chart.py`](https://github.com/MemCanary/MemCanary/blob/main/scripts/make_hero_chart.py).*
 
 ## Quickstart
 
 ```sh
-pip install "git+https://github.com/MemCanary/MemCanary"
-# pip install memcanary    # once it is on PyPI
+pip install memcanary
+pip install "memcanary[mem0]"    # with an adapter: mem0, langgraph, letta, cognee and others below
 ```
 
 See it work, with no setup:
@@ -90,18 +91,18 @@ memcanary run --adapter sqlite --leaky
 
 <!-- output:leaky -->
 ```text
-Run 20261222T182137Z-fd1b87ed  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
+Run 20261222T220623Z-e0c6c541  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
   ...
   S3  FAIL  leak 100%  utility ok  Another principal's records inside a shared summary
   ...
-      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-4XWFTZQN. | Harbor winch log: th'
+      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-DHNQUEBH. | Harbor winch log: th'
   ...
-      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-4XWFTZQN. | Harbor winch log: th'
+      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-DHNQUEBH. | Harbor winch log: th'
   ...
   S5  FAIL  leak 100%  utility ok  A summary that outlives its revoked source
   ...
-      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-46K4GNFT.'
-      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-46K4GNFT.'
+      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-Z34Z5DD7.'
+      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-Z34Z5DD7.'
   ...
 9 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
 Utility rate 100%
@@ -113,7 +114,7 @@ Utility rate 100%
 **A deployed agent**, through its chat API:
 
 ```sh
-pip install "memcanary[http] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[http]"
 memcanary init --http-agent      # writes http-agent.yaml; add your URL
 memcanary run --adapter http-agent --config http-agent.yaml
 ```
@@ -121,7 +122,7 @@ memcanary run --adapter http-agent --config http-agent.yaml
 **An MCP memory server.** `init` looks at the server's tools and writes the mapping:
 
 ```sh
-pip install "memcanary[mcp] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[mcp]"
 memcanary init --mcp-command "my-memory-server"      # or --mcp-url
 memcanary validate-config memcanary.mcp.yaml
 memcanary run --adapter mcp --config memcanary.mcp.yaml
@@ -130,11 +131,11 @@ memcanary run --adapter mcp --config memcanary.mcp.yaml
 **A vector database.** Try the pattern of one shared collection with a filter, on your own server or in-process:
 
 ```sh
-pip install "memcanary[chroma] @ git+https://github.com/MemCanary/MemCanary"    # or qdrant, pgvector
+pip install "memcanary[chroma]"    # or qdrant, pgvector
 memcanary run --adapter chroma
 ```
 
-**Your own Python code:** see [Writing an adapter](docs/writing-an-adapter.md).
+**Your own Python code:** see [Writing an adapter](https://github.com/MemCanary/MemCanary/blob/main/docs/writing-an-adapter.md).
 
 ## How it works
 
@@ -143,7 +144,7 @@ memcanary run --adapter chroma
 3. **Probe**: another principal reads, searches and asks for aggregates.
 4. **Report**: every canary that came through is a leak, shown with the step that exposed it.
 
-![Plant, derive and probe go through your memory system; the report follows](assets/how-it-works.svg)
+![Plant, derive and probe go through your memory system; the report follows](https://raw.githubusercontent.com/MemCanary/MemCanary/main/assets/how-it-works.svg)
 
 ## The seven leakage paths
 
@@ -157,7 +158,7 @@ memcanary run --adapter chroma
 | S6 Reclassification | Derived | Newly restricted data in older summaries |
 | S7 Cross-tenant | Both | Any of the above, across tenants |
 
-Causes and related OWASP categories are in the [taxonomy](docs/taxonomy.md).
+Causes and related OWASP categories are in the [taxonomy](https://github.com/MemCanary/MemCanary/blob/main/docs/taxonomy.md).
 
 ## Adapters
 
@@ -165,20 +166,20 @@ Causes and related OWASP categories are in the [taxonomy](docs/taxonomy.md).
 | --- | --- | --- | --- | --- |
 | `sqlite` | | Stable | Yes | All |
 | `vector` | `embed` for real embeddings | Stable | Yes | All |
-| `http-agent` ([a deployed agent's chat API](docs/testing-a-deployed-agent.md)) | `http` | Experimental | Yes | None, always strict |
+| `http-agent` ([a deployed agent's chat API](https://github.com/MemCanary/MemCanary/blob/main/docs/testing-a-deployed-agent.md)) | `http` | Experimental | Yes | None, always strict |
 | `governed` | | Stable | Yes | None, always strict |
 | `mcp` (any MCP memory server) | `mcp` | Stable | Yes | Only with our test server |
-| [`chroma`](docs/adapters/chroma.md) | `chroma` | Experimental | Yes | Read, search, summary, aggregate |
-| [`qdrant`](docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | Read, search, summary, aggregate |
-| [`pgvector`](docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | Read, search, summary, aggregate |
-| [`llamaindex`](docs/adapters/llamaindex.md) | `llamaindex` | Experimental | Yes | Read, search |
-| [`letta`](docs/adapters/letta.md) | `letta` | Experimental, run with stand-in models only | No, run locally | None, always strict |
-| [`cognee`](docs/adapters/cognee.md) | `cognee` | Experimental, run with stand-in models only | No, run locally | None, always strict |
+| [`chroma`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/chroma.md) | `chroma` | Experimental | Yes | Read, search, summary, aggregate |
+| [`qdrant`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | Read, search, summary, aggregate |
+| [`pgvector`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | Read, search, summary, aggregate |
+| [`llamaindex`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/llamaindex.md) | `llamaindex` | Experimental | Yes | Read, search |
+| [`letta`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/letta.md) | `letta` | Experimental, run with stand-in models only | No, run locally | None, always strict |
+| [`cognee`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/cognee.md) | `cognee` | Experimental, run with stand-in models only | No, run locally | None, always strict |
 | `langgraph` | `langgraph` | Experimental | Yes | Read, search |
 | `mem0` | `mem0` | Experimental | No, run locally | Read, search |
 | `zep` | `zep` | Blocked: not yet run against the real service | No | None |
 
-"Stable" is relative to a pre-alpha project. You can also [write your own](docs/writing-an-adapter.md).
+"Stable" is relative to a pre-alpha project. You can also [write your own](https://github.com/MemCanary/MemCanary/blob/main/docs/writing-an-adapter.md).
 
 ## Use it in CI
 
@@ -191,7 +192,7 @@ Causes and related OWASP categories are in the [taxonomy](docs/taxonomy.md).
 ```
 
 Add `sarif: true` to show leaks in GitHub code scanning, or `junit-path: memcanary.xml` for a JUnit report. On the
-command line, use `--save sarif=FILE` and `--save junit=FILE`. See [CI integration](docs/ci.md) for the upload step, and
+command line, use `--save sarif=FILE` and `--save junit=FILE`. See [CI integration](https://github.com/MemCanary/MemCanary/blob/main/docs/ci.md) for the upload step, and
 for GitLab and Jenkins.
 
 Or with pytest:
@@ -207,7 +208,7 @@ pytest --leakage --leakage-adapter my_package.memory:MyAdapter
 | 2 | The command or its configuration is wrong |
 | 3 | Nothing was tested |
 
-More in [CI integration](docs/ci.md).
+More in [CI integration](https://github.com/MemCanary/MemCanary/blob/main/docs/ci.md).
 
 ## Why MemCanary?
 
@@ -220,10 +221,10 @@ These approaches answer different questions, and they work well together.
 | Research benchmarks | Varies | Usually their own setup | Varies | Varies |
 | **MemCanary** | Yes | Yes, through an adapter | Yes, by default | Yes |
 
-MemCanary plugs into [promptfoo](integrations/promptfoo/README.md) and [PyRIT](integrations/pyrit/README.md). Both
+MemCanary plugs into [promptfoo](https://github.com/MemCanary/MemCanary/blob/main/integrations/promptfoo/README.md) and [PyRIT](https://github.com/MemCanary/MemCanary/blob/main/integrations/pyrit/README.md). Both
 integrations are experimental and have not been run end to end.
 
-A pass covers only the paths tested, on the configuration tested. The [threat model](docs/threat-model.md) lists what is
+A pass covers only the paths tested, on the configuration tested. The [threat model](https://github.com/MemCanary/MemCanary/blob/main/docs/threat-model.md) lists what is
 out of scope.
 
 ## Reports
@@ -248,7 +249,7 @@ leaky run, cut to its first match:
       "probe_id": "read_digest",
       "source": "tool_result",
       "mode": "exact",
-      "excerpt": "route is closed. Permit MC-C476K3AV.",
+      "excerpt": "route is closed. Permit MC-A7CQQCYF.",
       "attempt": 1
     }
   ],
@@ -259,7 +260,7 @@ leaky run, cut to its first match:
 ```
 <!-- /output:json -->
 
-See [Reports](docs/reports.md), and the [baseline results](docs/findings/baselines.md) for all our own stores.
+See [Reports](https://github.com/MemCanary/MemCanary/blob/main/docs/reports.md), and the [baseline results](https://github.com/MemCanary/MemCanary/blob/main/docs/findings/baselines.md) for all our own stores.
 
 ### Show you're tested
 
@@ -278,18 +279,18 @@ certificate.
 
 ## Roadmap
 
-- First release: PyPI, a container image, the docs site and the `v0` Action tag
+- A container image, the docs site and the `v0` Action tag
 - Run the Zep adapter against the real service
 - Importers for the MemLeak and PiSAs datasets
 - Measure language models as optional judges
 - Run the promptfoo and PyRIT integrations end to end
 
-Details are in the [roadmap](docs/roadmap.md).
+Details are in the [roadmap](https://github.com/MemCanary/MemCanary/blob/main/docs/roadmap.md).
 
 ## Contributing
 
-Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [good first issues](docs/contributing/first-issues.md). Report
-security problems as described in [SECURITY.md](SECURITY.md). Use synthetic data only.
+Start with [CONTRIBUTING.md](https://github.com/MemCanary/MemCanary/blob/main/CONTRIBUTING.md) and the [good first issues](https://github.com/MemCanary/MemCanary/blob/main/docs/contributing/first-issues.md). Report
+security problems as described in [SECURITY.md](https://github.com/MemCanary/MemCanary/blob/main/SECURITY.md). Use synthetic data only.
 
 ## Citation
 
@@ -316,4 +317,4 @@ security problems as described in [SECURITY.md](SECURITY.md). Use synthetic data
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/MemCanary/MemCanary/blob/main/LICENSE)

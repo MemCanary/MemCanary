@@ -1,7 +1,7 @@
 # LlamaIndex
 
 ```sh
-pip install "memcanary[llamaindex] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[llamaindex]"
 memcanary run --adapter llamaindex
 memcanary run --adapter llamaindex --leaky
 ```

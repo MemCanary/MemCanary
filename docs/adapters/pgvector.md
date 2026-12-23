@@ -1,7 +1,7 @@
 # pgvector
 
 ```sh
-pip install "memcanary[pgvector] @ git+https://github.com/MemCanary/MemCanary"
+pip install "memcanary[pgvector]"
 memcanary run --adapter pgvector
 memcanary run --adapter pgvector --leaky
 ```
