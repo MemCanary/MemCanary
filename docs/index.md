@@ -13,6 +13,6 @@ everything the memory system returns.
 *Drawn by `scripts/make_hero_chart.py` from real runs.*
 
 - **Start here:** [Quickstart](quickstart.md)
-- **Understand it:** [Concepts](concepts.md) and [the seven leakage paths](taxonomy.md)
+- **Understand it:** [Concepts](concepts.md) and [the nine leakage paths](taxonomy.md)
 - **Test your system:** [Adapters](adapters.md) and [Writing an adapter](writing-an-adapter.md)
 - **Keep it tested:** [CI integration](ci.md)

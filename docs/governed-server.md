@@ -27,6 +27,9 @@ data.
 | Aggregates | Refuses other people's values, unless an allowed flow covers enough people |
 | Revocation | Erases the item and everything derived from it |
 | Reclassification | Relabels everything derived from the item, and ends sharing |
+| Updates | The new version is derived from the old one and keeps its owners, readers and label. The old one is no longer served |
+| Merges | The result has all owners of its sources, and only the readers they have in common. A source is replaced only if nobody loses access to their own text |
+| Maintenance | Applies corrections and merges near-duplicates, but only among items with the same owners and readers |
 | Tenants | Never mixed: a reader is always a tenant and a principal |
 
 ## Running the server
@@ -37,8 +40,8 @@ data.
 - `--identity header` reads `X-User`, `X-Tenant` and `X-Derive-Scope`. A gateway must set them and drop any that
   callers send.
 - `--identity env` reads `MEMORY_USER`, `MEMORY_TENANT` and `MEMORY_DERIVE_SCOPE`: one process per principal.
-- `--test-tools` adds `reset_memories` and `allow_aggregates`. Anyone who can call them can delete everything or
-  open aggregates to the whole tenant, so leave them out of real deployments.
+- `--test-tools` adds `reset_memories`, `allow_aggregates` and `inspect_memory`. Anyone who can call them can delete
+  everything, open aggregates to the whole tenant or see who owns any item, so leave them out of real deployments.
 
 ## Limits
 

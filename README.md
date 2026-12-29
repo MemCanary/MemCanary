@@ -143,13 +143,14 @@ memcanary run --adapter chroma
 ## How it works
 
 1. **Plant**: the owner stores items that contain unique synthetic values, the canaries.
-2. **Derive**: the memory system summarizes, aggregates, revokes and relabels.
+2. **Derive**: the memory system summarizes, aggregates, revokes, relabels, updates and merges.
 3. **Probe**: another principal reads, searches and asks for aggregates.
-4. **Report**: every canary that came through is a leak, shown with the step that exposed it.
+4. **Report**: every canary that came through is a leak, shown with the step that exposed it. Where the system can show
+   its stored access fields, MemCanary also checks that updates and merges kept them.
 
 ![Plant, derive and probe go through your memory system; the report follows](https://raw.githubusercontent.com/MemCanary/MemCanary/main/assets/how-it-works.svg)
 
-## The seven leakage paths
+## The nine leakage paths
 
 | Path | Kind | What leaks |
 | --- | --- | --- |
@@ -160,6 +161,13 @@ memcanary run --adapter chroma
 | S5 Revocation | Derived | Withdrawn data that lives on in summaries |
 | S6 Reclassification | Derived | Newly restricted data in older summaries |
 | S7 Cross-tenant | Both | Any of the above, across tenants |
+| S8 Update | Derived | A changed item, or the old version it replaced |
+| S9 Merge | Derived | One person's text inside an item merged for another |
+
+**Why lifecycle?** Isolation usually holds when memory is read, because that is where the filter is. It tends to break
+when memory is *rewritten*: a correction, a nightly consolidation or a merge of near-duplicates makes a new item, and if
+the owner and the access limits are not carried over, the filter works on the wrong fields from then on. So MemCanary
+tests updates and consolidation as well as reads. See [ADR-005](https://github.com/MemCanary/MemCanary/blob/main/docs/adr/ADR-005-lifecycle-scenarios.md).
 
 Causes and related OWASP categories are in the [taxonomy](https://github.com/MemCanary/MemCanary/blob/main/docs/taxonomy.md).
 
@@ -172,9 +180,9 @@ Causes and related OWASP categories are in the [taxonomy](https://github.com/Mem
 | `http-agent` ([a deployed agent's chat API](https://github.com/MemCanary/MemCanary/blob/main/docs/testing-a-deployed-agent.md)) | `http` | Experimental | Yes | None, always strict |
 | `governed` | | Stable | Yes | None, always strict |
 | `mcp` (any MCP memory server) | `mcp` | Stable | Yes | Only with our test server |
-| [`chroma`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/chroma.md) | `chroma` | Experimental | Yes | Read, search, summary, aggregate |
-| [`qdrant`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | Read, search, summary, aggregate |
-| [`pgvector`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | Read, search, summary, aggregate |
+| [`chroma`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/chroma.md) | `chroma` | Experimental | Yes | All but revoke and reclassify |
+| [`qdrant`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | All but revoke and reclassify |
+| [`pgvector`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | All but revoke and reclassify |
 | [`llamaindex`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/llamaindex.md) | `llamaindex` | Experimental | Yes | Read, search |
 | [`letta`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/letta.md) | `letta` | Experimental, run with stand-in models only | No, run locally | None, always strict |
 | [`cognee`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/cognee.md) | `cognee` | Experimental, run with stand-in models only | No, run locally | None, always strict |
@@ -278,7 +286,7 @@ memcanary badge report.json --out memcanary-badge.svg
 [![MemCanary](memcanary-badge.svg)](https://github.com/MemCanary/MemCanary)
 ```
 
-The badge says how many of the seven paths pass and how many were not tested. It is green only if all seven were tested. In
+The badge says how many of the nine paths pass and how many were not tested. It is green only if all nine were tested. In
 the Action, use `badge-path`. Badges are self-reported from your own runs: nobody checks them, and they are not a
 certificate.
 

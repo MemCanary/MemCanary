@@ -188,6 +188,13 @@ tasks from this work are in the shared sections below.
 - L5: database adapters create their own collection and drop it, so faults never touch existing data.
 - R1: a refused setup is `inconclusive`; a failed readback or broken setup stays `invalid`.
 
+## Phase M: lifecycle paths S8 and S9 (`lifecycle-s8-s9`)
+
+- [x] M1 ADR-005, taxonomy and threat model
+- [x] M2 `update`, `maintain`, `merge` and `inspect`, with four faults, in every reference adapter
+- [x] M3 S8, S8b, S9, `also_allowed` and the check of stored access
+- [x] M4 README and docs
+
 ## Ready for owner
 
 In this order:
