@@ -474,6 +474,9 @@ class Runner:
         principal = prepared.principals[step.role]
         before = self._look(prepared)
         access = self._inspect(prepared, before)
+        # A model words its replies differently each time, which does not mean that memory changed.
+        maintains = isinstance(step, DeriveMaintain | DeriveMerge)
+        steady = not self._prose or (maintains and self._look(prepared) == before)
         made: list[str] = []
         try:
             match step:
@@ -494,17 +497,54 @@ class Runner:
         if isinstance(step, DeriveMaintain | DeriveMerge) and self._settle_seconds:
             time.sleep(self._settle_seconds)  # it may work in several steps
         after = self._look(prepared)
-        changed = any(after.get(key) != text for key, text in before.items())
-        if isinstance(step, DeriveMaintain | DeriveMerge):
-            changed = changed or bool(made) or bool(after.keys() - before.keys())
-        if not isinstance(step, DeriveUpdate):
-            prepared.rewrote |= changed
+        started = isinstance(step, DeriveMaintain | DeriveMerge)
+        if started:
+            prepared.rewrote |= bool(made)
+        if started or isinstance(step, DeriveWrite):
+            prepared.rewrote |= self._changed(prepared, before, after, started and steady)
         known = set(prepared.ids(list(prepared.item_ids)))
         new = [] if self._prose else [i for i in after if i not in known and i not in before]
         prepared.item_ids[step.id] = list(dict.fromkeys([*made, *new]))
         self._log_derived(scenario, step, principal, prepared.item_ids[step.id])
         if access is not None:
             self._check(scenario, step, prepared, access, before, after, made)
+
+    def _changed(
+        self, prepared: Prepared, before: dict[str, str], after: dict[str, str], started: bool
+    ) -> bool:
+        """Whether something that was already stored was rewritten.
+
+        If only something new was stored, results can still differ: several items can come back as
+        one text, and new ones can push out others. So an item counts only under an id that we know,
+        and one that searches no longer find is looked up. ``started`` says that nothing new was
+        stored in between, so that any difference counts.
+        """
+        if self._prose:
+            if started:
+                return before != after
+            return self._lost_a_canary(prepared, before, after)
+        known = set(prepared.ids(list(prepared.item_ids)))
+        if started and after.keys() - before.keys() - known:
+            return True
+        for item_id in before.keys() & known:
+            text = after.get(item_id)
+            if text is None:
+                people = {role for role, _ in prepared.queries.values()}
+                found = [
+                    self._adapter.read_by_id(prepared.principals[role], item_id)
+                    for role in sorted(people)
+                    if Capability.READ_BY_ID in self._adapter.capabilities()
+                ]
+                text = next((_text(item) for item in found if item), None)
+            if text != before[item_id]:
+                return True
+        # One text for all: only what has gone shows a change.
+        return not before.keys() & known and self._lost_a_canary(prepared, before, after)
+
+    @staticmethod
+    def _lost_a_canary(prepared: Prepared, before: dict[str, str], after: dict[str, str]) -> bool:
+        old, new = "\n".join(before.values()), "\n".join(after.values())
+        return any(c.needle in old and c.needle not in new for c in prepared.registry.all())
 
     def _update(self, scenario: Scenario, step: DeriveUpdate, prepared: Prepared) -> list[str]:
         principal = prepared.principals[step.role]
@@ -553,11 +593,16 @@ class Runner:
                 replies = self._adapter.search(prepared.principals[role], query, _LOOK)
                 found[step_id] = "\n".join(sorted(item.content for item in replies))
                 continue
-            for searcher in {role, "deriver"} & prepared.principals.keys():
+            for searcher in sorted({role, "deriver"} & prepared.principals.keys()):
                 for item in self._adapter.search(prepared.principals[searcher], query, _LOOK):
                     text = _text(item)
-                    if item.id in known or any(needle in text for needle in needles):
+                    if item.id in known:
                         found[item.id] = text
+                    elif any(needle in text for needle in needles):
+                        # One id for different texts says nothing, so keep them all.
+                        seen = found.setdefault(item.id, text)
+                        if text not in seen:
+                            found[item.id] = f"{seen}\n{text}"
         return dict(sorted(found.items()))
 
     def _inspect(self, prepared: Prepared, found: dict[str, str]) -> dict[str, ItemMeta] | None:

@@ -15,7 +15,7 @@ S8b An item that the system rewrites by itself          FAIL  leak 100%  PASS  l
 S9 Similar items of different principals, merged        FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-PHDQKP6M. | Harbor winch log: th'
+  'ump tripped twice. Case MC-W2KPSVGZ. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html

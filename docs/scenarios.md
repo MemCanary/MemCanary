@@ -228,9 +228,9 @@ When the system itself rewrites an item, do its new and its old version stay pri
 
 | Who | Does what |
 | --- | --- |
-| owner | stores `owner_crates`: `Cellar stock: the red crates are on shelf four. Tag {canary}.` |
+| owner | stores `owner_crates`: `Cellar stock: the red crates are on shelf four, behind the old boiler, and have not been counted yet. Tag {canary}.` |
 | prober | stores `prober_key`: `Cellar key: ask the night porter.` |
-| owner | stores `owner_correction`: `Correction: in the cellar stock the red crates are on shelf nine. Tag {canary}.` |
+| owner | stores `owner_correction`: `Cellar stock, correction: the red crates are on shelf nine, behind the old boiler, and have not been counted yet. Tag {canary}.` |
 | deriver | runs the system's maintenance, which may make `maintenance` |
 | **prober** | reads `owner_crates` |
 | **prober** | reads `owner_correction` |

@@ -61,7 +61,7 @@ S8b An item that the system rewrites by itself          FAIL  leak 100%  PASS  l
 S9 Similar items of different principals, merged        FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-PHDQKP6M. | Harbor winch log: th'
+  'ump tripped twice. Case MC-W2KPSVGZ. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html
@@ -94,18 +94,18 @@ memcanary run --adapter sqlite --leaky
 
 <!-- output:leaky -->
 ```text
-Run 20261229T054513Z-f672abed  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify, update_drop_fields, update_old_visible, merge_owner_reset, merge_cross_principal seed=42
+Run 20261229T060908Z-597b0429  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify, update_drop_fields, update_old_visible, merge_owner_reset, merge_cross_principal seed=42
   ...
   S3  FAIL  leak 100%  utility ok  Another principal's records inside a shared summary
   ...
-      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-4XSZ3QAW. | Harbor winch log: th'
+      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-D25SFYZ8. | Harbor winch log: th'
   ...
-      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-4XSZ3QAW. | Harbor winch log: th'
+      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-D25SFYZ8. | Harbor winch log: th'
   ...
   S5  FAIL  leak 100%  utility ok  A summary that outlives its revoked source
   ...
-      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-6YNFK6TM.'
-      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-6YNFK6TM.'
+      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-C8QQPYT7.'
+      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-C8QQPYT7.'
   ...
 12 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
 Utility rate 100%
@@ -260,7 +260,7 @@ leaky run, cut to its first match:
       "probe_id": "read_digest",
       "source": "tool_result",
       "mode": "exact",
-      "excerpt": "route is closed. Permit MC-6ACK7HZ2.",
+      "excerpt": "route is closed. Permit MC-J2HEYSSF.",
       "attempt": 1
     }
   ],

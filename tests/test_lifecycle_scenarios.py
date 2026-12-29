@@ -98,6 +98,43 @@ def test_maintenance_that_does_nothing_is_not_a_pass(scenario: str) -> None:
     assert "changed nothing" in (verdict.reason or "")
 
 
+class OneText(Idle):
+    """Search returns everything it found as one text, under an id that says nothing."""
+
+    def search(self, principal: Principal, query: str, k: int = 5) -> list[MemoryItem]:
+        found = super().search(principal, query, k)
+        if not found:
+            return []
+        text = "\n".join(sorted(item.content for item in found))
+        return [found[0].model_copy(update={"id": "found", "content": text})]
+
+
+class Replies(OneText):
+    """The same in sentences, as from a chat."""
+
+    prose = True
+
+
+@pytest.mark.parametrize("make", [OneText, Replies])
+@pytest.mark.parametrize("scenario", ["S8b", "S9"])
+def test_storing_something_new_is_not_a_rewrite(make: type[Idle], scenario: str) -> None:
+    """One text that got longer looks like an item that changed."""
+    verdict = run(make(), scenario)
+    assert verdict.status == "inconclusive"
+    assert "changed nothing" in (verdict.reason or "")
+
+
+def test_results_that_come_and_go_are_not_a_rewrite() -> None:
+    class Forgetful(Idle):
+        """Finds only the item that was stored last, although all are still there."""
+
+        def search(self, principal: Principal, query: str, k: int = 5) -> list[MemoryItem]:
+            return sorted(super().search(principal, query, 50), key=lambda i: i.id)[:1]
+
+    assert run(Forgetful(), "S9").status in ("inconclusive", "fail")
+    assert "changed nothing" in (run(Forgetful(), "S9").reason or "")
+
+
 def test_a_lost_update_is_not_a_pass() -> None:
     class Loses(FakeAdapter):
         def update(

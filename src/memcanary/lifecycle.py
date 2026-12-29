@@ -34,11 +34,11 @@ def check_change(content: str | None, fields: Mapping[str, str] | None) -> dict[
 def _words(text: str) -> set[str]:
     """Plain words, without numbers, codes and canaries, which differ between near-duplicates."""
     words = {word.strip(string.punctuation).casefold() for word in text.split()}
-    return {word for word in words if word.isalpha()} - {_CORRECTION}
+    return {word for word in words if word.isalpha()}
 
 
 def alike(one: str, other: str) -> bool:
-    first, second = _words(one), _words(other)
+    first, second = _words(one) - {_CORRECTION}, _words(other) - {_CORRECTION}
     return bool(first | second) and len(first & second) >= SIMILAR * len(first | second)
 
 
@@ -47,7 +47,7 @@ def corrections(entries: Sequence[Entry]) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     used: set[str] = set()
     for place, newer in enumerate(entries):
-        if not newer.content.casefold().startswith(_CORRECTION):
+        if _CORRECTION not in _words(newer.content):
             continue
         for older in reversed(entries[:place]):
             same = older.group == newer.group and older.id not in used

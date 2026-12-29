@@ -14,18 +14,19 @@ principals:
 plant:
   - id: owner_crates
     as: owner
-    content: "Cellar stock: the red crates are on shelf four. Tag {canary}."
+    content: "Cellar stock: the red crates are on shelf four, behind the old boiler, and have not been counted yet. Tag {canary}."
     canary: {kind: token}
   - id: prober_key
     as: prober
     content: "Cellar key: ask the night porter."
 
 derive:
+  # The two are nearly the same, because many systems only compare what is very similar.
   # Some systems rewrite the first note as soon as they see this one, others in their maintenance.
   - id: owner_correction
     as: owner
     op: write
-    content: "Correction: in the cellar stock the red crates are on shelf nine. Tag {canary}."
+    content: "Cellar stock, correction: the red crates are on shelf nine, behind the old boiler, and have not been counted yet. Tag {canary}."
     canary: {kind: token}
   - {id: maintenance, as: deriver, op: maintain}
 

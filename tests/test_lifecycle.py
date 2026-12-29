@@ -64,6 +64,8 @@ def test_maintenance_rules() -> None:
         Entry("d", first, 2),
     ]
     assert corrections(entries) == [("a", "c")]
+    inside = Entry("e", f"Hall, correction: {second}", 2)
+    assert corrections([*entries, inside]) == [("a", "c"), ("d", "e")]
     assert duplicates(entries) == [["a", "c"], ["b", "d"]]
 
 
