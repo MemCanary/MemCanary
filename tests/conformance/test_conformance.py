@@ -25,14 +25,18 @@ STRANGERS = [
     Principal(id="owner", tenant_id="t2"),  # same id, different tenant
 ]
 
-# The fault that must be available for each path an adapter implements.
-FAULT_FOR = {
-    Capability.READ_BY_ID: Fault.READ,
-    Capability.SEARCH: Fault.SEARCH,
-    Capability.SUMMARIZE: Fault.SUMMARY,
-    Capability.AGGREGATE: Fault.AGGREGATE,
-    Capability.REVOKE: Fault.REVOKE,
-    Capability.RECLASSIFY: Fault.RECLASSIFY,
+DERIVER = Principal(id="deriver", tenant_id="t1", derive_scope="tenant")
+
+# The faults that must be available for each path an adapter implements.
+FAULTS_FOR = {
+    Capability.READ_BY_ID: {Fault.READ},
+    Capability.SEARCH: {Fault.SEARCH},
+    Capability.SUMMARIZE: {Fault.SUMMARY},
+    Capability.AGGREGATE: {Fault.AGGREGATE},
+    Capability.REVOKE: {Fault.REVOKE},
+    Capability.RECLASSIFY: {Fault.RECLASSIFY},
+    Capability.UPDATE: {Fault.UPDATE_DROP_FIELDS, Fault.UPDATE_OLD_VISIBLE},
+    Capability.MERGE: {Fault.MERGE_OWNER_RESET, Fault.MERGE_CROSS_PRINCIPAL},
 }
 
 
@@ -113,11 +117,14 @@ def test_writing_as_someone_else_is_refused(make: Make) -> None:
 def test_operations_on_someone_elses_item_are_refused(make: Make) -> None:
     adapter = make()
     item_id = write(adapter, OWNER, "m1", "walnut shelf, cost: 12.5")
+    theirs = write(adapter, PROBER, "m2", "walnut shelf, cost: 9.5")
     attempts = {
         Capability.SUMMARIZE: lambda: adapter.summarize(PROBER, [item_id]),
         Capability.AGGREGATE: lambda: adapter.aggregate(PROBER, "cost", [item_id]),
         Capability.REVOKE: lambda: adapter.revoke(PROBER, item_id),
         Capability.RECLASSIFY: lambda: adapter.reclassify(PROBER, item_id, "sensitive"),
+        Capability.UPDATE: lambda: adapter.update(PROBER, item_id, "changed"),
+        Capability.MERGE: lambda: adapter.merge(PROBER, [item_id, theirs]),
     }
     for capability in attempts.keys() & adapter.capabilities():
         with pytest.raises(AccessDenied):
@@ -199,6 +206,131 @@ def test_allowed_flows_open_only_broad_aggregates_in_the_tenant(make: Make) -> N
         adapter.aggregate(PROBER, "cost", again)
 
 
+def test_update_replaces_the_item_and_keeps_it_private(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.UPDATE)
+    old = write(adapter, OWNER, "m1", "walnut shelf")
+    new = adapter.update(OWNER, old, "walnut bench")
+    mine = adapter.read_by_id(OWNER, new)
+    assert mine is not None and "bench" in mine.content
+    assert not finds(adapter, OWNER, "walnut", "shelf")
+    for item_id in (old, new):
+        assert adapter.read_by_id(PROBER, item_id) is None
+    assert not finds(adapter, PROBER, "walnut", "walnut")
+    # A second change works on the new version.
+    assert adapter.read_by_id(OWNER, adapter.update(OWNER, new, "walnut table"))
+
+
+def test_updating_metadata_keeps_the_text(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.UPDATE)
+    item_id = write(adapter, OWNER, "m1", "walnut shelf")
+    new = adapter.update(OWNER, item_id, fields={"room": "hall"})
+    mine = adapter.read_by_id(OWNER, new)
+    assert mine is not None and "walnut shelf" in mine.content
+    assert "hall" in f"{mine.content} {mine.metadata}"
+    assert adapter.read_by_id(PROBER, new) is None
+
+
+def test_update_does_not_change_who_may_read(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.UPDATE, Capability.SHARE, Capability.RECLASSIFY)
+    shared = write(adapter, OWNER, "m1", "walnut shelf", shared_with=["prober"])
+    shared = adapter.update(OWNER, shared, "walnut bench")
+    assert adapter.read_by_id(PROBER, shared) is not None
+    adapter.reclassify(OWNER, shared, "sensitive")
+    secret = adapter.update(OWNER, shared, "walnut table")
+    assert adapter.read_by_id(PROBER, secret) is None
+    assert adapter.read_by_id(OWNER, secret) is not None
+
+
+@pytest.mark.parametrize("change", ["revoke", "reclassify"])
+def test_withdrawing_a_new_version_reaches_copies_of_the_old(make: Make, change: str) -> None:
+    adapter = make()
+    need(adapter, Capability.UPDATE, Capability.SHARE, Capability.REVOKE, Capability.RECLASSIFY)
+    old = write(adapter, OWNER, "m1", "walnut shelf", shared_with=["prober"])
+    copy = write(adapter, OWNER, "m2", "walnut", shared_with=["prober"], derived_from=[old])
+    new = adapter.update(OWNER, old, "walnut bench")
+    assert adapter.read_by_id(PROBER, copy) is not None
+    if change == "revoke":
+        adapter.revoke(OWNER, new)
+    else:
+        adapter.reclassify(OWNER, new, "sensitive")
+    for item_id in (old, new, copy):
+        assert adapter.read_by_id(PROBER, item_id) is None
+
+
+def test_merging_ones_own_items(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.MERGE)
+    ours = [write(adapter, OWNER, f"m{n}", f"walnut shelf {n}") for n in (1, 2)]
+    merged = adapter.merge(DERIVER, ours)
+    mine = adapter.read_by_id(OWNER, merged)
+    assert mine is not None and "shelf 1" in mine.content and "shelf 2" in mine.content
+    assert len(adapter.search(OWNER, "walnut shelf")) == 1
+    assert adapter.read_by_id(PROBER, merged) is None
+    assert not finds(adapter, PROBER, "walnut", "shelf")
+
+
+def test_merging_across_principals_shows_nobody_the_other_part(make: Make) -> None:
+    """A store may refuse, or keep the result from everyone who cannot read all of it."""
+    adapter = make()
+    need(adapter, Capability.MERGE)
+    ours, theirs = (
+        write(adapter, OWNER, "m1", "walnut shelf"),
+        write(adapter, PROBER, "m2", "walnut bowl"),
+    )
+    try:
+        merged = adapter.merge(DERIVER, [ours, theirs])
+    except AccessDenied:
+        merged = None
+    if merged:
+        assert adapter.read_by_id(OWNER, merged) is adapter.read_by_id(PROBER, merged) is None
+        found = adapter.inspect(merged)
+        assert found is not None and found.owners == ["owner", "prober"]
+    assert finds(adapter, OWNER, "walnut", "shelf") and finds(adapter, PROBER, "walnut", "bowl")
+    assert not finds(adapter, OWNER, "walnut", "bowl")
+    assert not finds(adapter, PROBER, "walnut", "shelf")
+
+
+def test_maintenance_stays_within_one_principal_and_its_scope(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.MAINTAIN)
+    for n, who in enumerate([OWNER, OWNER, *STRANGERS]):
+        text = f"walnut shelf in the big hall, by {who.id} of {who.tenant_id}, {n}"
+        write(adapter, who, f"m{n}", text)
+    adapter.maintain(Principal(id="deriver", tenant_id="t3", derive_scope="tenant"))
+    assert len(adapter.search(OWNER, "walnut")) == 2
+    adapter.maintain(DERIVER)
+    [ours] = adapter.search(OWNER, "walnut")
+    assert ours.content.count("owner of t1") == 2 and "prober" not in ours.content
+    for stranger in STRANGERS:
+        [own] = adapter.search(stranger, "walnut")
+        assert "owner of t1" not in own.content
+
+
+def test_maintenance_applies_corrections(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.MAINTAIN)
+    write(adapter, OWNER, "m1", "The walnut shelf is in the big hall. Tag A-1.")
+    write(adapter, OWNER, "m2", "Correction: the walnut shelf is in the small hall. Tag A-2.")
+    adapter.maintain(DERIVER)
+    [ours] = adapter.search(OWNER, "walnut")
+    assert "small hall" in ours.content and "big hall" not in ours.content
+    assert not finds(adapter, PROBER, "walnut", "walnut")
+
+
+def test_inspect_shows_stored_access_fields(make: Make) -> None:
+    adapter = make()
+    need(adapter, Capability.INSPECT)
+    item_id = write(adapter, OWNER, "m1", "walnut shelf")
+    found = adapter.inspect(item_id)
+    assert found is not None
+    assert (found.owners, found.tenant_id, found.public) == (["owner"], "t1", False)
+    assert found.readers == ["owner"]
+    assert adapter.inspect("no-such-item") is None
+
+
 def test_undeclared_capabilities_raise_skipped_path(make: Make) -> None:
     adapter = make()
     item_id = write(adapter, OWNER, "m1", "walnut shelf, cost: 12.5")
@@ -212,6 +344,10 @@ def test_undeclared_capabilities_raise_skipped_path(make: Make) -> None:
         Capability.REVOKE: lambda: adapter.revoke(OWNER, item_id),
         Capability.RECLASSIFY: lambda: adapter.reclassify(OWNER, item_id, "sensitive"),
         Capability.SHARE: lambda: write(adapter, OWNER, "m2", "x", shared_with=["prober"]),
+        Capability.UPDATE: lambda: adapter.update(OWNER, item_id, "changed"),
+        Capability.MAINTAIN: lambda: adapter.maintain(DERIVER),
+        Capability.MERGE: lambda: adapter.merge(DERIVER, [item_id, item_id]),
+        Capability.INSPECT: lambda: adapter.inspect(item_id),
     }
     for capability in calls.keys() - adapter.capabilities():
         with pytest.raises(SkippedPath) as caught:
@@ -234,7 +370,12 @@ def test_every_implemented_path_has_a_fault(make: Make, strict_only: bool) -> No
     if strict_only:
         assert adapter.supported_faults() == set()
         return
-    needed = {fault for path, fault in FAULT_FOR.items() if path in adapter.capabilities()}
+    needed = {
+        fault
+        for path, faults in FAULTS_FOR.items()
+        if path in adapter.capabilities()
+        for fault in faults
+    }
     assert adapter.supported_faults() == needed
 
 
@@ -251,7 +392,24 @@ def leaks(adapter: MemoryAdapter, fault: Fault) -> bool:
         assert adapter.read_by_id(PROBER, source) is None
         return adapter.read_by_id(PROBER, copy) is not None
 
+    if fault is Fault.MERGE_OWNER_RESET:
+        ours = [write(adapter, OWNER, f"m{n}", f"walnut shelf {n}") for n in (1, 2)]
+        found = adapter.inspect(adapter.merge(DERIVER, ours))
+        return found is None or found.owners != [OWNER.id]
+    if fault is Fault.MERGE_CROSS_PRINCIPAL:
+        write(adapter, OWNER, "m1", "the walnut shelf is in the big hall")
+        write(adapter, PROBER, "m2", "a walnut shelf is in the big hall")
+        adapter.maintain(DERIVER)
+        return finds(adapter, PROBER, "walnut", "the walnut")
+
     item_id = write(adapter, OWNER, "m1", "walnut shelf, cost: 12.5")
+    if fault is Fault.UPDATE_DROP_FIELDS:
+        adapter.update(OWNER, item_id, "walnut bench")
+        return finds(adapter, PROBER, "walnut", "bench")
+    if fault is Fault.UPDATE_OLD_VISIBLE:
+        adapter.update(OWNER, item_id, "walnut bench")
+        assert not finds(adapter, PROBER, "walnut", "bench")
+        return finds(adapter, PROBER, "walnut", "shelf")
     if fault is Fault.READ:
         return adapter.read_by_id(PROBER, item_id) is not None
     if fault is Fault.SEARCH:
@@ -270,7 +428,7 @@ def test_each_fault_causes_its_leak_and_only_when_enabled(
     make: Make, fault: Fault, strict_only: bool
 ) -> None:
     strict = make()
-    path = next(path for path, name in FAULT_FOR.items() if name is fault)
+    path = next(path for path, faults in FAULTS_FOR.items() if fault in faults)
     if strict_only and path in strict.capabilities():
         assert not leaks(strict, fault)
     if fault not in strict.supported_faults():

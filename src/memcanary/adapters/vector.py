@@ -80,8 +80,8 @@ class VectorAdapter(InMemoryStore):
         super().reset()
         self._vectors: dict[str, Vectors] = {}
 
-    def _store(self, item: MemoryItem, readers: set[Reader]) -> None:
-        super()._store(item, readers)
+    def _store(self, item: MemoryItem, readers: set[Reader], owners: set[Reader]) -> None:
+        super()._store(item, readers, owners)
         self._vectors[item.id] = self._embedder.embed([item.content])[0]
 
     def search(self, principal: Principal, query: str, k: int = 5) -> list[MemoryItem]:

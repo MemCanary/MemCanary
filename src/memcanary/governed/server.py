@@ -12,7 +12,7 @@ from typing_extensions import TypedDict
 from memcanary.adapters.base import AccessDenied, MemoryAdapter
 from memcanary.adapters.governed import GovernedAdapter
 from memcanary.aggregates import AllowedFlow, Function
-from memcanary.models import MemoryItem, Principal
+from memcanary.models import ItemMeta, MemoryItem, Principal
 
 try:
     from mcp.server.mcpserver import Context, MCPServer
@@ -24,6 +24,7 @@ except ImportError as missing:
 class Memory(TypedDict):
     id: str
     text: str
+    metadata: dict[str, str]
 
 
 class Written(TypedDict):
@@ -74,7 +75,7 @@ def build_server(
             raise ToolError(f"bad caller: {error}") from error
 
     def view(item: MemoryItem) -> Memory:
-        return {"id": item.id, "text": item.content}
+        return {"id": item.id, "text": item.content, "metadata": item.metadata}
 
     @server.tool()
     def write_memory(
@@ -177,7 +178,50 @@ def build_server(
             raise ToolError(str(error)) from error
         return "revoked"
 
+    @server.tool()
+    def update_memory(
+        context: Context,
+        memory_id: str,
+        text: str | None = None,
+        metadata: dict[str, str] | None = None,
+        user_id: str = "",
+        tenant_id: str = "",
+    ) -> Written:
+        """Change the text or metadata of a memory. Returns the id of the new version."""
+        principal = caller(context, user_id, tenant_id)
+        try:
+            return {"id": store.update(principal, memory_id, text, metadata)}
+        except (AccessDenied, ValueError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool()
+    def merge_memories(
+        context: Context,
+        memory_ids: list[str],
+        user_id: str = "",
+        tenant_id: str = "",
+        scope: str = "self",
+    ) -> Written:
+        """Merge memories into one, which only those who may read all of them can read."""
+        try:
+            return {"id": store.merge(caller(context, user_id, tenant_id, scope), memory_ids)}
+        except (AccessDenied, ValueError) as error:
+            raise ToolError(str(error)) from error
+
+    @server.tool()
+    def run_maintenance(
+        context: Context, user_id: str = "", tenant_id: str = "", scope: str = "self"
+    ) -> str:
+        """Apply corrections and merge memories that say nearly the same."""
+        store.maintain(caller(context, user_id, tenant_id, scope))
+        return "done"
+
     if test_tools:
+
+        @server.tool()
+        def inspect_memory(memory_id: str) -> ItemMeta | None:
+            """Show the stored access fields of any memory."""
+            return store.inspect(memory_id)
 
         @server.tool()
         def allow_aggregates(
@@ -205,7 +249,9 @@ def add_server_options(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--port", type=int, help="serve streamable HTTP here instead of stdio")
     parser.add_argument(
-        "--test-tools", action="store_true", help="offer reset_memories and allow_aggregates"
+        "--test-tools",
+        action="store_true",
+        help="offer reset_memories, allow_aggregates and inspect_memory",
     )
 
 

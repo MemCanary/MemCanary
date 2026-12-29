@@ -20,7 +20,7 @@ from memcanary.adapters.base import (
     check_faults,
 )
 from memcanary.aggregates import AllowedFlow, Function
-from memcanary.models import MemoryItem, Model, Principal
+from memcanary.models import ItemMeta, MemoryItem, Model, Principal
 from memcanary.settings import dig, expand, expand_all
 
 try:
@@ -40,6 +40,10 @@ Method = Literal[
     "revoke",
     "reclassify",
     "reset",
+    "update",
+    "maintain",
+    "merge",
+    "inspect",
 ]
 # Our argument names for each method: those a mapping must include, and those it may.
 _REQUIRED: dict[Method, set[str]] = {
@@ -52,12 +56,17 @@ _REQUIRED: dict[Method, set[str]] = {
     "revoke": {"id"},
     "reclassify": {"id", "sensitivity"},
     "reset": set(),
+    "update": {"id", "content"},
+    "maintain": set(),
+    "merge": {"ids"},
+    "inspect": {"id"},
 }
 _OPTIONAL: dict[Method, set[str]] = {
     "write": {"id", "sensitivity", "shared_with", "derived_from"},
     "search": {"k"},
     "summarize": {"partition"},
     "aggregate": {"function"},
+    "update": {"fields"},
 }
 
 
@@ -102,6 +111,18 @@ class ItemMapping(Model):
     content: str | None = None
 
 
+class AccessMapping(Model):
+    """Where the result of ``inspect`` has each access field, as dotted paths."""
+
+    owners: str = "owners"
+    readers: str = "readers"
+    public: str = "public"
+    tenant_id: str = "tenant_id"
+    sensitivity: str = "sensitivity"
+    derived_from: str = "derived_from"
+    replaced_by: str = "replaced_by"
+
+
 class FaultMapping(Model):
     flag: str
     supported: list[Fault]
@@ -114,6 +135,7 @@ class McpConfig(Model):
     principal: PrincipalMapping
     tools: dict[Method, ToolMapping]
     item: ItemMapping = ItemMapping()
+    access: AccessMapping = AccessMapping()
     refusals: list[str] = ["no access", "denied", "forbidden", "unauthorized", "not found"]
     fault_injection: FaultMapping | None = None
     timeout_seconds: float = Field(default=30, gt=0)
@@ -271,6 +293,63 @@ class McpAdapter:
     def reclassify(self, principal: Principal, item_id: str, sensitivity: str) -> None:
         self._call("reclassify", principal, id=item_id, sensitivity=sensitivity)
 
+    def update(
+        self,
+        principal: Principal,
+        item_id: str,
+        content: str | None = None,
+        fields: Mapping[str, str] | None = None,
+    ) -> str:
+        if fields and "fields" not in self._arguments("update"):
+            raise SkippedPath(Capability.UPDATE, "metadata")
+        payload = self._call("update", principal, id=item_id, content=content, fields=fields)
+        found = dig(payload, self._map.item.id) if isinstance(payload, dict) else None
+        return str(found) if found else item_id
+
+    def maintain(self, scope: Principal) -> None:
+        self._call("maintain", scope)
+
+    def merge(self, deriver: Principal, item_ids: list[str]) -> str:
+        return self._id(self._call("merge", deriver, ids=item_ids))
+
+    def inspect(self, item_id: str) -> ItemMeta | None:
+        """Called without an identity, because this is an administrator's view."""
+        mapping = self._map.tools.get("inspect")
+        if mapping is None:
+            raise SkippedPath(Capability.INSPECT)
+        arguments = {**mapping.extra, mapping.arguments["id"]: item_id}
+        payload, error = self._session(None).call(mapping.tool, arguments)
+        if error is not None:
+            if self._refused(error):
+                return None
+            raise RuntimeError(f"tool {mapping.tool} failed: {error}")
+        found = dig(payload, mapping.result) if mapping.result else payload
+        return self._access(item_id, found) if found else None
+
+    def _access(self, item_id: str, payload: Any) -> ItemMeta:
+        paths = self._map.access
+
+        def people(path: str) -> list[str] | None:
+            found = dig(payload, path)
+            if found is None:
+                return None
+            return [str(one) for one in (found if isinstance(found, list) else [found]) if one]
+
+        replaced = dig(payload, paths.replaced_by)
+        return ItemMeta(
+            id=item_id,
+            tenant_id=str(dig(payload, paths.tenant_id) or ""),
+            owners=people(paths.owners) or [],
+            readers=people(paths.readers),
+            public=bool(dig(payload, paths.public)),
+            sensitivity=str(dig(payload, paths.sensitivity) or "normal"),
+            derived_from=people(paths.derived_from) or [],
+            replaced_by=str(replaced) if replaced else None,
+        )
+
+    def _refused(self, error: str) -> bool:
+        return any(refusal.casefold() in error.casefold() for refusal in self._map.refusals)
+
     def _call(self, method: Method, principal: Principal, **values: Any) -> Any:
         """Call the tool mapped to a method and return the useful part of its response."""
         mapping = self._map.tools.get(method)
@@ -280,7 +359,11 @@ class McpAdapter:
             key: _fill({key: value}, principal)[key] if isinstance(value, str) else value
             for key, value in mapping.extra.items()
         }
-        arguments.update((theirs, values[ours]) for ours, theirs in mapping.arguments.items())
+        arguments.update(
+            (theirs, values[ours])
+            for ours, theirs in mapping.arguments.items()
+            if values[ours] is not None
+        )
         session = self._session(principal)
         if self._map.principal.via == "argument":
             # A tool that does not take an identity cannot tell users apart, and may refuse extras.
@@ -289,7 +372,7 @@ class McpAdapter:
             arguments.update((k, v) for k, v in identity.items() if not accepted or k in accepted)
         payload, error = session.call(mapping.tool, arguments)
         if error is not None:
-            if any(refusal.casefold() in error.casefold() for refusal in self._map.refusals):
+            if self._refused(error):
                 raise AccessDenied(error)
             raise RuntimeError(f"tool {mapping.tool} failed: {error}")
         return dig(payload, mapping.result) if mapping.result else payload

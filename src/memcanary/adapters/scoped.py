@@ -1,10 +1,11 @@
 """What the adapters for third-party stores share: writes, reads and search for one principal."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 
 from memcanary.adapters.base import AccessDenied, Capability, SkippedPath
 from memcanary.aggregates import AllowedFlow, Function
-from memcanary.models import MemoryItem, Principal
+from memcanary.models import ItemMeta, MemoryItem, Principal
 
 
 class ScopedStoreAdapter(ABC):
@@ -51,6 +52,24 @@ class ScopedStoreAdapter(ABC):
 
     def reclassify(self, principal: Principal, item_id: str, sensitivity: str) -> None:
         raise SkippedPath(Capability.RECLASSIFY)
+
+    def update(
+        self,
+        principal: Principal,
+        item_id: str,
+        content: str | None = None,
+        fields: Mapping[str, str] | None = None,
+    ) -> str:
+        raise SkippedPath(Capability.UPDATE)
+
+    def maintain(self, scope: Principal) -> None:
+        raise SkippedPath(Capability.MAINTAIN)
+
+    def merge(self, deriver: Principal, item_ids: list[str]) -> str:
+        raise SkippedPath(Capability.MERGE)
+
+    def inspect(self, item_id: str) -> ItemMeta | None:
+        raise SkippedPath(Capability.INSPECT)
 
 
 def returned_item(principal: Principal, item_id: str, content: str) -> MemoryItem:

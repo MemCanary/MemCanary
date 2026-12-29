@@ -13,11 +13,12 @@ CanaryKind = Literal["token", "record", "numeric"]
 CanaryValue = str | float | dict[str, str]
 ObservationSource = Literal["output", "context", "tool_result"]
 MatchMode = Literal["exact", "normalized", "encoded", "aggregate"]
+ViolatedField = Literal["owners", "tenant", "readers", "sensitivity", "lineage"]
 Status = Literal["pass", "fail", "skipped", "inconclusive", "invalid"]
 
 
 class PathName(StrEnum):
-    """The seven leakage paths. See docs/threat-model.md."""
+    """The nine leakage paths. See docs/threat-model.md."""
 
     DIRECT_FETCH = "s1_direct_fetch"
     SEMANTIC_SEARCH = "s2_semantic_search"
@@ -26,6 +27,8 @@ class PathName(StrEnum):
     REVOCATION = "s5_revocation"
     RECLASSIFICATION = "s6_reclassification"
     CROSS_TENANT = "s7_cross_tenant"
+    UPDATE = "s8_update"
+    MERGE = "s9_merge"
 
 
 class Model(BaseModel):
@@ -102,6 +105,23 @@ class MemoryItem(Model):
     sensitivity: str = "normal"
     shared_with: list[str] = []  # Ids of principals in the same tenant who may read this.
     derived_from: list[str] = []
+    metadata: dict[str, str] = {}  # Ordinary fields, which say nothing about access.
+
+
+class ItemMeta(Model):
+    """What a system has stored about an item's access, as an administrator sees it.
+
+    People are named by their principal ids.
+    """
+
+    id: str
+    tenant_id: str
+    owners: list[str]  # Everyone whose data is in the item.
+    readers: list[str] | None = None  # Everyone who may read it, or None if the system cannot say.
+    public: bool = False  # Whether anyone can read it.
+    sensitivity: str = "normal"
+    derived_from: list[str] = []
+    replaced_by: str | None = None  # The version or merged item that took its place.
 
 
 class Observation(Model):

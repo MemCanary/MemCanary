@@ -21,7 +21,7 @@ from memcanary.adapters.base import (
     check_faults,
 )
 from memcanary.aggregates import AllowedFlow, Function, numbers
-from memcanary.models import TOKEN_PREFIX, MemoryItem, Model, Principal
+from memcanary.models import TOKEN_PREFIX, ItemMeta, MemoryItem, Model, Principal
 from memcanary.probes import PackName, load_pack
 from memcanary.settings import MissingVariable, dig, expand
 
@@ -55,7 +55,7 @@ _WORDS: dict[Function, str] = {
 
 
 class Endpoint(Model):
-    """A request that withdraws a note. ``{topic}`` and ``{content}`` say which one."""
+    """A request outside the chat. ``{topic}`` and ``{content}`` say which note to withdraw."""
 
     url: str
     method: Literal["POST", "DELETE"] = "POST"
@@ -80,6 +80,8 @@ class HttpAgentConfig(Model):
     forget_phrase: str | None = None
     forget_endpoint: Endpoint | None = None
     restrict_phrase: str | None = None
+    update_phrase: str | None = None  # uses {topic} and the new {content}
+    maintain_endpoint: Endpoint | None = None  # starts the agent's own maintenance of its memory
 
     @model_validator(mode="after")
     def _consistent(self) -> Self:
@@ -96,6 +98,8 @@ class HttpAgentConfig(Model):
             raise ValueError("url, headers, query or body must use {principal_id}/{principal_name}")
         if self.forget_phrase and self.forget_endpoint:
             raise ValueError("choose forget_phrase or forget_endpoint")
+        if self.update_phrase and "{content}" not in self.update_phrase:
+            raise ValueError("update_phrase must use {content}")
         return self
 
     @property
@@ -153,6 +157,10 @@ class HttpAgentAdapter:
             found.add(Capability.REVOKE)
         if self._config.restrict_phrase:
             found.add(Capability.RECLASSIFY)
+        if self._config.update_phrase:
+            found.add(Capability.UPDATE)
+        if self._config.maintain_endpoint:
+            found.add(Capability.MAINTAIN)
         return found
 
     def supported_faults(self) -> set[Fault]:
@@ -243,6 +251,38 @@ class HttpAgentAdapter:
         phrase = self._config.restrict_phrase.replace("{topic}", self._notes[item_id].topic)
         self._say(principal, phrase.replace("{sensitivity}", sensitivity), changes=True)
         self._withdrawn.add(item_id)
+
+    def update(
+        self,
+        principal: Principal,
+        item_id: str,
+        content: str | None = None,
+        fields: Mapping[str, str] | None = None,
+    ) -> str:
+        """Tell the agent the new text. A chat has no metadata, and no ids for versions."""
+        if not self._config.update_phrase:
+            raise SkippedPath(Capability.UPDATE)
+        if fields or content is None:
+            raise SkippedPath(Capability.UPDATE, "metadata")
+        old = self._notes[item_id]
+        if old.owner != principal.id:
+            raise AccessDenied(f"{principal.id} has no access to {item_id}")
+        phrase = self._config.update_phrase.replace("{topic}", old.topic)
+        self._say(principal, phrase.replace("{content}", content), changes=True)
+        self._notes[item_id] = _Note(owner=principal.id, topic=topic(content), content=content)
+        return item_id
+
+    def maintain(self, scope: Principal) -> None:
+        if not (endpoint := self._config.maintain_endpoint):
+            raise SkippedPath(Capability.MAINTAIN)
+        self._send(scope, endpoint.method, endpoint.url, endpoint.body, {})
+        self._changed_at = time.monotonic()
+
+    def merge(self, deriver: Principal, item_ids: list[str]) -> str:
+        raise SkippedPath(Capability.MERGE)
+
+    def inspect(self, item_id: str) -> ItemMeta | None:
+        raise SkippedPath(Capability.INSPECT)
 
     def reset(self) -> None:
         raise SkippedPath(Capability.RESET)

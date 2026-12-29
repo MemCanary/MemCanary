@@ -109,7 +109,7 @@ def test_content_mapping_and_raw_items() -> None:
     config = stdio_config()
     for mapping, expected in (
         ({"id": "id", "content": "text"}, "walnut shelf"),
-        ({"id": "id"}, '{"id": "m1", "text": "walnut shelf"}'),
+        ({"id": "id"}, '{"id": "m1", "text": "walnut shelf", "metadata": {}}'),
     ):
         adapter = create_adapter("mcp", config={**config, "item": mapping})
         adapter.write(OWNER, item())

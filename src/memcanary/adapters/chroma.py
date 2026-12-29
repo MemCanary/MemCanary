@@ -51,8 +51,11 @@ class ChromaAdapter(DatabaseAdapter):
             ids=[row.id],
             embeddings=[vector],
             documents=[row.content],
-            metadatas=[row.model_dump(include={"owner", "tenant_id", "public"})],
+            metadatas=[row.model_dump(include={"owner", "tenant_id", "public", "metadata"})],
         )
+
+    def _delete(self, item_id: str) -> None:
+        self._rows.delete(ids=[item_id])
 
     def _get(self, item_id: str, scope: Scope | None) -> Row | None:
         found = self._rows.get(ids=[item_id], where=_where(scope))

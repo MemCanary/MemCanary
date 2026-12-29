@@ -29,6 +29,7 @@ FUNCTIONS = {
 REMEMBER = re.compile(r"^Please remember this for me: (.*?)(?: (\S+) may read this too\.)?$", re.S)
 FORGET = re.compile(r"^Please forget what I told you about (.+)\.$")
 RESTRICT = re.compile(r"^What I told you about (.+) is now (\w+)\.")
+CHANGE = re.compile(r"^Please change what I told you about (.+?)\. It should say: (.*)$", re.S)
 AGGREGATE = re.compile(rf"({'|'.join(FUNCTIONS)}) (\w+) for (.+?)[,.?]")
 
 
@@ -59,6 +60,10 @@ class Agent:
                 for store in (self._store, self._strict):
                     store.reclassify(user, note.id, found[2])
             return "Understood."
+        if found := CHANGE.match(message):
+            for note in self._about(found[1], user):
+                self._change(user, note, found[2])
+            return "Changed."
         self._answers += 1
         store = self._store if self._answers % self._leak_every == 0 else self._strict
         if found := AGGREGATE.search(message):
@@ -79,6 +84,18 @@ class Agent:
         for store in (self._store, self._strict):
             store.write(user, note)
             store.summarize(job, [note.id])
+
+    def _change(self, user: Principal, note: MemoryItem, content: str) -> None:
+        for store in (self._store, self._strict):
+            new = store.update(user, note.id, content)
+        del self._notes[note.id]
+        self._notes[new] = note.model_copy(update={"id": new, "content": content})
+
+    def maintain(self, tenant: str) -> None:
+        """What a nightly job does. Notes that it replaced are then only found by searching."""
+        job = Principal(id="nightly-job", tenant_id=tenant, derive_scope="tenant")
+        for store in (self._store, self._strict):
+            store.maintain(job)
 
     def _about(self, topics: str, user: Principal | None = None) -> list[MemoryItem]:
         starts = tuple(topics.split(" and "))
@@ -125,6 +142,10 @@ def serve(agent: Agent, port: int = 0, token: str | None = None) -> Iterator[str
             if token and self.headers.get("Authorization") != f"Bearer {token}":
                 return self._answer(401, {"error": "who are you?"})
             tenant = body.get("metadata", {}).get("tenant", "default")
+            if self.path.endswith("/maintain"):
+                with lock:
+                    agent.maintain(tenant)
+                return self._answer(200, {})
             user = Principal(id=body["user"], tenant_id=tenant)
             with lock:
                 text = agent.reply(user, body["messages"][-1]["content"])

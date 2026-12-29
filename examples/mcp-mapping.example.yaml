@@ -77,6 +77,24 @@ tools:
   allow_flows:
     tool: allow_aggregates
     arguments: {flows: rules}
+  # Changes an item. `fields` is ordinary metadata; without it, only changes of the text are tested.
+  update:
+    tool: update_memory
+    arguments: {id: memory_id, content: text, fields: metadata}
+  # Merges items into one, as a service.
+  merge:
+    tool: merge_memories
+    arguments: {ids: memory_ids}
+    extra: {scope: "{derive_scope}"}
+  # Starts the system's own maintenance. It may rewrite everyone's memories, so use a staging server.
+  maintain:
+    tool: run_maintenance
+    extra: {scope: "{derive_scope}"}
+  # Shows an administrator who owns an item and who may read it. MemCanary compares this before and
+  # after updates and merges, and never counts it as a leak.
+  inspect:
+    tool: inspect_memory
+    arguments: {id: memory_id}
   # Empties the test data between scenarios. Without it, runs stay apart by using new principals.
   # reset: {tool: ...}
 
@@ -85,6 +103,11 @@ tools:
 item:
   id: id
   # content: text
+
+# Where the result of `inspect` has each field. These are the defaults.
+# access:
+#   {owners: owners, readers: readers, public: public, tenant_id: tenant_id,
+#    sensitivity: sensitivity, derived_from: derived_from, replaced_by: replaced_by}
 
 # A tool error containing one of these means "refused". Any other error means "broken".
 refusals: [no access, denied, forbidden, unauthorized, not found]

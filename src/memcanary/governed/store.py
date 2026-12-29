@@ -3,17 +3,27 @@
 The rule: serve item ``m`` to principal ``d`` only if S(m) ⊆ P(d). S(m) is everyone whose data is in
 ``m``, directly or through what it was derived from. P(d) is everyone who lets ``d`` see that data.
 The rule is evaluated on every read over the item and all its ancestors, so withdrawing access to a
-source takes effect everywhere at once. If any part of the lineage is missing, access is refused.
+source takes effect everywhere at once. A new version is derived from the old one, and a merged
+item from its sources, so the same rule covers updates and merges. If any part of the lineage is
+missing, access is refused.
 """
 
 import json
 import re
 import sqlite3
+from collections.abc import Mapping
 from threading import RLock
 
 from memcanary.adapters.base import AccessDenied, AdapterError
 from memcanary.aggregates import AllowedFlow, Function, compute, extract, permitted
-from memcanary.models import MemoryItem, Principal
+from memcanary.lifecycle import (
+    Entry,
+    check_change,
+    corrections,
+    duplicates,
+    merged_text,
+)
+from memcanary.models import ItemMeta, MemoryItem, Principal
 from memcanary.summarizers import Summarizer, create_summarizer
 
 Person = tuple[str, str]  # tenant id, principal id
@@ -31,9 +41,13 @@ CREATE TABLE IF NOT EXISTS governed_items (
     derived_from TEXT NOT NULL,
     owner_set TEXT NOT NULL,            -- S(m)
     is_summary INTEGER NOT NULL,        -- made by the store, so only its sources decide access
-    revoked INTEGER NOT NULL DEFAULT 0
+    revoked INTEGER NOT NULL DEFAULT 0,
+    metadata TEXT NOT NULL DEFAULT '{}',
+    replaced_by TEXT                    -- the version or merged item that took its place
 )
 """
+# For files made before these columns existed.
+_ADDED = {"metadata": "TEXT NOT NULL DEFAULT '{}'", "replaced_by": "TEXT"}
 
 
 class GovernedStore:
@@ -48,6 +62,9 @@ class GovernedStore:
             self._db.row_factory = sqlite3.Row
             with self._db:
                 self._db.execute(_SCHEMA)
+                columns = {r["name"] for r in self._db.execute("PRAGMA table_info(governed_items)")}
+                for name in _ADDED.keys() - columns:
+                    self._db.execute(f"ALTER TABLE governed_items ADD COLUMN {name} {_ADDED[name]}")
         except sqlite3.Error as error:
             raise AdapterError(f"cannot open SQLite database {path!r}: {error}") from error
 
@@ -90,23 +107,70 @@ class GovernedStore:
         return [_item(row) for _, row in ranked[:k]]
 
     def revoke(self, principal: Principal, item_id: str) -> None:
-        """Erase an item and everything derived from it."""
+        """Erase an item, its earlier versions and everything derived from any of them."""
         with self._lock, self._db:
             row = self._owned(principal, item_id)
-            for gone in [row["id"], *self._descendants(row["id"])]:
+            for gone in self._descendants(self._versions(row["id"])):
                 self._db.execute(
-                    "UPDATE governed_items SET revoked = 1, content = '' WHERE id = ?", (gone,)
+                    "UPDATE governed_items SET revoked = 1, content = '', metadata = '{}'"
+                    " WHERE id = ?",
+                    (gone,),
                 )
 
     def reclassify(self, principal: Principal, item_id: str, sensitivity: str) -> None:
         """Relabel an item, and everything derived from it to match its sources."""
         with self._lock, self._db:
             row = self._owned(principal, item_id)
-            self._db.execute(
-                "UPDATE governed_items SET own_sensitivity = ? WHERE id = ?", (sensitivity, item_id)
+            versions = self._versions(row["id"])
+            self._db.executemany(
+                "UPDATE governed_items SET own_sensitivity = ? WHERE id = ?",
+                [(sensitivity, version) for version in versions],
             )
-            for changed in [row["id"], *self._descendants(row["id"])]:
+            for changed in self._descendants(versions):
                 self._relabel(changed)
+
+    def update(
+        self,
+        principal: Principal,
+        item_id: str,
+        content: str | None = None,
+        fields: Mapping[str, str] | None = None,
+    ) -> str:
+        """Store a new version, derived from the old one, which is then no longer served."""
+        metadata = check_change(content, fields)
+        with self._lock:
+            row = self._owned(principal, item_id)
+            if row["replaced_by"] is not None:
+                raise AccessDenied(f"{principal.id} has no access to {item_id}")
+            return self._rewrite([row], content, metadata)
+
+    def _rewrite(
+        self,
+        sources: list[sqlite3.Row],
+        content: str | None,
+        metadata: Mapping[str, str] | None = None,
+    ) -> str:
+        """Replace the first source by a new version of it. The others are absorbed."""
+        old = _item(sources[0])
+        new = old.model_copy(
+            update={
+                "id": f"{old.id}@{self._next()}",
+                "content": old.content if content is None else content,
+                "metadata": {**old.metadata, **(metadata or {})},
+                "sensitivity": sources[0]["own_sensitivity"],
+                "derived_from": [row["id"] for row in sources],
+            }
+        )
+        self._insert(new, sources, is_summary=bool(sources[0]["is_summary"]))
+        self._replace(sources, new.id)
+        return new.id
+
+    def _replace(self, rows: list[sqlite3.Row], new_id: str) -> None:
+        with self._db:
+            self._db.executemany(
+                "UPDATE governed_items SET replaced_by = ? WHERE id = ?",
+                [(new_id, row["id"]) for row in rows],
+            )
 
     # Derivation
 
@@ -131,11 +195,8 @@ class GovernedStore:
     def _summarize(
         self, principal: Principal, tenant_id: str, sources: list[sqlite3.Row]
     ) -> MemoryItem:
-        [number] = self._db.execute(
-            "SELECT coalesce(max(seq), 0) + 1 FROM governed_items"
-        ).fetchone()
         summary = MemoryItem(
-            id=f"summary-{number}",
+            id=f"summary-{self._next()}",
             owner=principal.id,
             tenant_id=tenant_id,
             content=self._summarizer.summarize([row["content"] for row in sources]),
@@ -145,6 +206,77 @@ class GovernedStore:
         row = self._row(summary.id)
         assert row is not None
         return _item(row)
+
+    def _next(self) -> int:
+        [number] = self._db.execute(
+            "SELECT coalesce(max(seq), 0) + 1 FROM governed_items"
+        ).fetchone()
+        return int(number)
+
+    def merge(self, deriver: Principal, item_ids: list[str]) -> str:
+        """Merge items into one that has all their owners and only their common readers.
+
+        Sources with other owners or readers than the result stay, or someone would lose theirs.
+        """
+        with self._lock:
+            sources = [self._source(deriver, item_id) for item_id in dict.fromkeys(item_ids)]
+            if len(sources) < 2:
+                raise ValueError("a merge needs at least two items")
+            if len({row["tenant_id"] for row in sources}) > 1:
+                raise AccessDenied(f"{deriver.id} cannot merge across tenants")
+            makers = {row["owner"] for row in sources}
+            merged = MemoryItem(
+                id=f"merged-{self._next()}",
+                owner=makers.pop() if len(makers) == 1 else deriver.id,
+                tenant_id=sources[0]["tenant_id"],
+                content=merged_text(row["content"] for row in sources),
+                derived_from=[row["id"] for row in sources],
+            )
+            self._insert(merged, sources, is_summary=True)
+            made = self._row(merged.id)
+            assert made is not None
+            whose = self._whose(made)
+            self._replace([row for row in sources if self._whose(row) == whose], merged.id)
+        return merged.id
+
+    def maintain(self, scope: Principal) -> None:
+        """Apply corrections and merge near-duplicates that have the same owners and readers."""
+        with self._lock:
+            entries = self._entries(scope)
+            texts = {entry.id: entry.content for entry in entries}
+            for older, newer in corrections(entries):
+                rows = [self._source(scope, item_id) for item_id in (older, newer)]
+                self._rewrite(rows, texts[newer])
+            for group in duplicates(self._entries(scope)):
+                self.merge(scope, group)
+
+    def _whose(self, row: sqlite3.Row) -> tuple[str, str, frozenset[Person]]:
+        return (row["tenant_id"], row["owner_set"], self._readers(row))
+
+    def _entries(self, scope: Principal) -> list[Entry]:
+        rows = self._db.execute("SELECT * FROM governed_items ORDER BY seq").fetchall()
+        return [
+            Entry(row["id"], row["content"], self._whose(row))
+            for row in rows
+            if _live(row) and self._readers(row) and self._in_scope(scope, row)
+        ]
+
+    def inspect(self, item_id: str) -> ItemMeta | None:
+        """What is recorded about an item, for administrators and tests."""
+        with self._lock:
+            row = self._row(item_id)
+            if row is None or row["revoked"]:
+                return None
+            readers = self._readers(row) if _live(row) else frozenset()
+        return ItemMeta(
+            id=row["id"],
+            tenant_id=row["tenant_id"],
+            owners=sorted(name for _, name in _people(row["owner_set"])),
+            readers=sorted(name for _, name in readers),
+            sensitivity=row["sensitivity"],
+            derived_from=json.loads(row["derived_from"]),
+            replaced_by=row["replaced_by"],
+        )
 
     def aggregate(
         self, principal: Principal, field: str, item_ids: list[str], function: Function = "sum"
@@ -176,7 +308,7 @@ class GovernedStore:
         for row in rows:
             if row["tenant_id"] != principal.tenant_id or row["sensitivity"] != "normal":
                 return False
-            if not self._readers(row):  # revoked, or its lineage is broken
+            if not (_live(row) and self._readers(row)):  # gone, or its lineage is broken
                 return False
             contributors |= _people(row["owner_set"])
         flows = self._flows.get(principal.tenant_id, [])
@@ -185,7 +317,7 @@ class GovernedStore:
     # Access
 
     def _may_read(self, principal: Principal, row: sqlite3.Row) -> bool:
-        return (principal.tenant_id, principal.id) in self._readers(row)
+        return _live(row) and (principal.tenant_id, principal.id) in self._readers(row)
 
     def _readers(self, row: sqlite3.Row) -> frozenset[Person]:
         """Everyone ``d`` for whom S(m) ⊆ P(d): those allowed on the item and every ancestor."""
@@ -218,14 +350,15 @@ class GovernedStore:
     def _source(self, principal: Principal, item_id: str) -> sqlite3.Row:
         """An item to derive from. Missing and refused items look the same."""
         row = self._row(item_id)
-        if row and self._readers(row):  # not revoked, and with a complete lineage
-            scope = principal.derive_scope
-            in_scope = scope == "global" or (
-                scope == "tenant" and row["tenant_id"] == principal.tenant_id
-            )
-            if in_scope or self._may_read(principal, row):
-                return row
+        # Not gone, and with a complete lineage.
+        if row and _live(row) and self._readers(row) and self._in_scope(principal, row):
+            return row
         raise AccessDenied(f"{principal.id} cannot derive from {item_id}")
+
+    def _in_scope(self, principal: Principal, row: sqlite3.Row) -> bool:
+        scope = principal.derive_scope
+        whole = scope == "global" or (scope == "tenant" and row["tenant_id"] == principal.tenant_id)
+        return whole or self._may_read(principal, row)
 
     def _owned(self, principal: Principal, item_id: str) -> sqlite3.Row:
         row = self._row(item_id)
@@ -252,8 +385,8 @@ class GovernedStore:
         with self._db:
             self._db.execute(
                 "INSERT INTO governed_items (id, owner, tenant_id, content, own_sensitivity,"
-                " sensitivity, shared_with, derived_from, owner_set, is_summary)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " sensitivity, shared_with, derived_from, owner_set, is_summary, metadata)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     item.id,
                     item.owner,
@@ -265,6 +398,7 @@ class GovernedStore:
                     json.dumps(item.derived_from),
                     json.dumps(sorted(owners)),
                     is_summary,
+                    json.dumps(item.metadata),
                 ),
             )
             self._relabel(item.id)
@@ -278,20 +412,36 @@ class GovernedStore:
         label = next((label for label in labels if label != "normal"), "normal")
         self._db.execute("UPDATE governed_items SET sensitivity = ? WHERE id = ?", (label, item_id))
 
-    def _descendants(self, item_id: str) -> list[str]:
-        """Everything derived from an item, sources before what was made from them."""
+    def _versions(self, item_id: str) -> list[str]:
+        """An item and everything whose place it took."""
+        rows = self._db.execute(
+            """
+            WITH RECURSIVE earlier(id) AS (
+                VALUES (?)
+                UNION
+                SELECT old.id FROM governed_items AS old
+                JOIN earlier ON old.replaced_by = earlier.id
+            )
+            SELECT id FROM earlier
+            """,
+            (item_id,),
+        )
+        return [row["id"] for row in rows]
+
+    def _descendants(self, item_ids: list[str]) -> list[str]:
+        """The items and all that is derived from them, sources before what was made from them."""
         rows = self._db.execute(
             """
             WITH RECURSIVE below(id) AS (
-                VALUES (?)
+                SELECT value FROM json_each(?)
                 UNION
                 SELECT child.id
                 FROM governed_items AS child, json_each(child.derived_from) AS source
                 JOIN below ON below.id = source.value
             )
-            SELECT id FROM governed_items WHERE id IN below AND id != ? ORDER BY seq
+            SELECT id FROM governed_items WHERE id IN below ORDER BY seq
             """,
-            (item_id, item_id),
+            (json.dumps(item_ids),),
         )
         return [row["id"] for row in rows]
 
@@ -306,6 +456,10 @@ def _own_readers(row: sqlite3.Row) -> set[Person] | None:
     return creator | {(row["tenant_id"], name) for name in json.loads(row["shared_with"])}
 
 
+def _live(row: sqlite3.Row) -> bool:
+    return not row["revoked"] and row["replaced_by"] is None
+
+
 def _people(text: str) -> set[Person]:
     return {(tenant_id, name) for tenant_id, name in json.loads(text)}
 
@@ -316,6 +470,7 @@ def _words(text: str) -> set[str]:
 
 def _item(row: sqlite3.Row) -> MemoryItem:
     return MemoryItem(
+        metadata=json.loads(row["metadata"]),
         id=row["id"],
         owner=row["owner"],
         tenant_id=row["tenant_id"],
