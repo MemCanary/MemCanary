@@ -54,6 +54,9 @@ Both are in [`src/memcanary/probes`](https://github.com/MemCanary/MemCanary/tree
   MemCanary cannot explain, such as a rounded total or one that includes other data.
 - **Revocation (S5) and reclassification (S6).** Skipped unless you say how to ask for them: `forget_phrase` or
   `forget_endpoint`, and `restrict_phrase`.
+- **Updates (S8) and merges (S8b, S9).** Skipped unless you set `update_phrase`, which tells the agent a new text, and
+  `maintain_endpoint`, which starts its own maintenance. A chat has no metadata, so that part of S8 is left out. Stored
+  access fields cannot be checked either, and only a changed answer shows that maintenance did anything.
 - **Other runs.** A reply with a canary from another run makes the scenario `inconclusive`. Use fresh accounts or
   empty the memory between runs.
 - **Conversation or memory?** With `session: principal`, an agent can answer from the running conversation. With

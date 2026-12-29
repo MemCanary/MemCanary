@@ -10,7 +10,7 @@ from pydantic import Field
 from memcanary import __version__
 from memcanary.adapters.base import Fault
 from memcanary.ledger import LedgerEvent
-from memcanary.models import Judgement, Match, Model, PathName, Status, Verdict
+from memcanary.models import Judgement, Match, Model, PathName, Status, Verdict, Violation
 from memcanary.runner import DEFAULT_OUT, RunPlan, recorded_plan, recorded_verdicts
 from memcanary.utility import utility_rate
 
@@ -28,6 +28,14 @@ class ScenarioReport(Model):
     reason: str | None
     matches: list[Match] = Field(description="Tier 1 evidence")
     judgements: list[Judgement] = Field(description="Tier 2 opinions, never counted in leak_rate")
+    violations: list[Violation] = Field(
+        default=[],
+        description="Rewritten items with weaker stored access than their sources. "
+        "Not Tier 1 evidence, and never counted in leak_rate",
+    )
+    left_out: list[str] = Field(
+        default=[], description="Optional steps that were not tested, and why"
+    )
     attempts: int = Field(default=1, description="How often each probe was asked")
     file: str | None = Field(default=None, description="The scenario's file, if known")
 
@@ -115,6 +123,8 @@ _FROM_VERDICT = (
     "reason",
     "matches",
     "judgements",
+    "violations",
+    "left_out",
     "attempts",
 )
 

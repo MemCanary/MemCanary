@@ -2,6 +2,21 @@
 
 Changes to the scenario format are in [docs/schema-changelog.md](docs/schema-changelog.md).
 
+## Unreleased
+
+- Two new leakage paths, for memory that is rewritten: `s8_update` and `s9_merge`. Three scenarios test them: S8 (the
+  owner changes an item), S8b (the system rewrites one by itself) and S9 (near-duplicates of two people are merged).
+- Adapters can now have the optional methods `update`, `maintain`, `merge` and `inspect`. Existing adapters keep working,
+  and the new scenarios are skipped for them.
+- A structural check: if the adapter can `inspect` items, a rewritten item must be stored at least as strictly as its
+  sources. Otherwise the scenario fails with the reason `invariant`, even if nothing was seen yet. Reports, SARIF
+  (`MC-INVARIANT`) and JUnit show this apart from leaks, and `--max-leak` does not excuse it.
+- Four new faults for the reference adapters: `update_drop_fields`, `update_old_visible`, `merge_owner_reset` and
+  `merge_cross_principal`. The governed store and its MCP server can update, merge and maintain.
+- Scenarios can say what principals other than the prober must still be able to do (`also_allowed`).
+- Probes and allowed tasks now also see an item's metadata, not only its text.
+- Badges count nine paths. A badge from an older report shows the new ones as untested.
+
 ## 0.1.0 (2026-12-22)
 
 The first version.

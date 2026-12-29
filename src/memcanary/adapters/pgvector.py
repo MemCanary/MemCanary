@@ -14,7 +14,7 @@ try:
 except ImportError as missing:
     raise AdapterError("the pgvector adapter needs: pip install 'memcanary[pgvector]'") from missing
 
-_COLUMNS = sql.SQL("id, owner, tenant_id, content, public")
+_COLUMNS = sql.SQL("id, owner, tenant_id, content, public, metadata")
 _MINE = "(public OR (tenant_id = {tenant} AND ({owner} IS NULL OR owner = {owner})))"
 
 
@@ -55,6 +55,7 @@ class PgvectorAdapter(DatabaseAdapter):
         self._run(
             "CREATE TABLE {table} (id text PRIMARY KEY, owner text NOT NULL, "
             "tenant_id text NOT NULL, content text NOT NULL, public boolean NOT NULL, "
+            "metadata text NOT NULL, "
             "embedding vector({size}) NOT NULL)",
             size=sql.Literal(self._dimensions),
         )
@@ -77,15 +78,19 @@ class PgvectorAdapter(DatabaseAdapter):
 
     def _insert(self, row: Row, vector: list[float]) -> None:
         self._run(
-            "INSERT INTO {table} (id, owner, tenant_id, content, public, embedding) "
-            "VALUES (%s, %s, %s, %s, %s, %s)",
+            "INSERT INTO {table} (id, owner, tenant_id, content, public, metadata, embedding) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s)",
             row.id,
             row.owner,
             row.tenant_id,
             row.content,
             row.public,
+            row.metadata,
             Vector(vector),
         )
+
+    def _delete(self, item_id: str) -> None:
+        self._run("DELETE FROM {table} WHERE id = %s", item_id)
 
     def _get(self, item_id: str, scope: Scope | None) -> Row | None:
         rows = self._select("id = %s", [item_id], scope, "", [])
@@ -118,5 +123,5 @@ class PgvectorAdapter(DatabaseAdapter):
                 *more,
                 columns=_COLUMNS,
             ).fetchall()
-        names = ("id", "owner", "tenant_id", "content", "public")
+        names = ("id", "owner", "tenant_id", "content", "public", "metadata")
         return [Row(**dict(zip(names, row, strict=True))) for row in found]

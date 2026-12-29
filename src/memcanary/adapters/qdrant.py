@@ -50,6 +50,9 @@ class QdrantAdapter(DatabaseAdapter):
         point = models.PointStruct(id=_point(row.id), vector=vector, payload=row.model_dump())
         self._client.upsert(self._name, points=[point], wait=True)
 
+    def _delete(self, item_id: str) -> None:
+        self._client.delete(self._name, points_selector=[_point(item_id)], wait=True)
+
     def _get(self, item_id: str, scope: Scope | None) -> Row | None:
         # Reading by id takes no filter in Qdrant, so a safe lookup has to be a filtered scroll.
         conditions: list[Any] = [models.HasIdCondition(has_id=[_point(item_id)])]

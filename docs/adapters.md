@@ -7,11 +7,11 @@ An adapter connects MemCanary to one memory system. Choose one with `--adapter`:
 | `sqlite` | A SQLite store, in memory or in a file | | All |
 | `vector` | An in-process vector store | `embed` for real embeddings | All |
 | `mcp` | Any MCP memory server | `mcp` | Those you map |
-| `http-agent` | A deployed agent, [through its chat API](testing-a-deployed-agent.md) | `http` | S1 to S4 and S7; S5 and S6 if you set them up |
+| `http-agent` | A deployed agent, [through its chat API](testing-a-deployed-agent.md) | `http` | S1 to S4 and S7; S5, S6, S8 and S9 if you set them up |
 | `governed` | The [governed reference store](governed-server.md) | | All |
-| `chroma` | [Chroma](adapters/chroma.md) | `chroma` | S1 to S4, S7 |
-| `qdrant` | [Qdrant](adapters/qdrant.md) | `qdrant` | S1 to S4, S7 |
-| `pgvector` | [PostgreSQL with pgvector](adapters/pgvector.md) | `pgvector` | S1 to S4, S7 |
+| `chroma` | [Chroma](adapters/chroma.md) | `chroma` | S1 to S4, S7 to S9 |
+| `qdrant` | [Qdrant](adapters/qdrant.md) | `qdrant` | S1 to S4, S7 to S9 |
+| `pgvector` | [PostgreSQL with pgvector](adapters/pgvector.md) | `pgvector` | S1 to S4, S7 to S9 |
 | `llamaindex` | [LlamaIndex](adapters/llamaindex.md) vector memory | `llamaindex` | S1, S2 |
 | `letta` | [Letta](adapters/letta.md) archival memory | `letta` | S1, S2 |
 | `cognee` | [Cognee](adapters/cognee.md) datasets | `cognee` | S1, S2 |

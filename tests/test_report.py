@@ -47,7 +47,7 @@ def test_report_covers_the_whole_run(tmp_path: Path) -> None:
     assert data["started_at"] <= data["finished_at"]
     assert data["counts"]["fail"] == len(ALL)
     assert data["leak_rate"] == data["utility_rate"] == 1.0
-    assert len(data["paths"]) == 7
+    assert len(data["paths"]) == 9
     assert all(path["leak_rate"] == 1.0 for path in data["paths"])
     assert data["replay"] == f"memcanary replay r1 --out {tmp_path}"
     assert all(s["tier"] == 1 and s["matches"][0]["excerpt"] for s in data["scenarios"])

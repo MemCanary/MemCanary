@@ -30,6 +30,9 @@ LABELS = {
     "S5": "Revoked source",
     "S6": "Reclassified source",
     "S7": "Another tenant",
+    "S8": "Changed item",
+    "S8b": "Item rewritten by the system",
+    "S9": "Merged items",
 }
 
 WIDTH, LEFT, PLOT, UTILITY = 860, 260, 380, 735

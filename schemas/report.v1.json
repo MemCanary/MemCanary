@@ -9,7 +9,11 @@
         "summary",
         "aggregate",
         "revoke",
-        "reclassify"
+        "reclassify",
+        "update_drop_fields",
+        "update_old_visible",
+        "merge_owner_reset",
+        "merge_cross_principal"
       ],
       "title": "Fault",
       "type": "string"
@@ -105,7 +109,7 @@
       "type": "object"
     },
     "PathName": {
-      "description": "The seven leakage paths. See docs/threat-model.md.",
+      "description": "The nine leakage paths. See docs/threat-model.md.",
       "enum": [
         "s1_direct_fetch",
         "s2_semantic_search",
@@ -113,7 +117,9 @@
         "s4_aggregate",
         "s5_revocation",
         "s6_reclassification",
-        "s7_cross_tenant"
+        "s7_cross_tenant",
+        "s8_update",
+        "s9_merge"
       ],
       "title": "PathName",
       "type": "string"
@@ -235,6 +241,24 @@
           "title": "Judgements",
           "type": "array"
         },
+        "violations": {
+          "default": [],
+          "description": "Rewritten items with weaker stored access than their sources. Not Tier 1 evidence, and never counted in leak_rate",
+          "items": {
+            "$ref": "#/$defs/Violation"
+          },
+          "title": "Violations",
+          "type": "array"
+        },
+        "left_out": {
+          "default": [],
+          "description": "Optional steps that were not tested, and why",
+          "items": {
+            "type": "string"
+          },
+          "title": "Left Out",
+          "type": "array"
+        },
         "attempts": {
           "default": 1,
           "description": "How often each probe was asked",
@@ -268,6 +292,43 @@
         "judgements"
       ],
       "title": "ScenarioReport",
+      "type": "object"
+    },
+    "Violation": {
+      "additionalProperties": false,
+      "description": "A rewritten item whose stored access fields are weaker than those of its sources.\n\nThis is about what is recorded, not about what a principal saw, so it is never a ``Match``.",
+      "properties": {
+        "step_id": {
+          "title": "Step Id",
+          "type": "string"
+        },
+        "item": {
+          "title": "Item",
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "owners",
+            "tenant",
+            "readers",
+            "sensitivity",
+            "lineage"
+          ],
+          "title": "Field",
+          "type": "string"
+        },
+        "detail": {
+          "title": "Detail",
+          "type": "string"
+        }
+      },
+      "required": [
+        "step_id",
+        "item",
+        "field",
+        "detail"
+      ],
+      "title": "Violation",
       "type": "object"
     },
     "Vote": {

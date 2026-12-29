@@ -69,6 +69,8 @@ def to_text(report: Report) -> str:
             hidden = len(scenario.matches) - MAX_EVIDENCE
             lines.append(f"      {hidden} more in the full report")
         lines += [f"      judged (tier 2) leak in {text}" for text in _judged(scenario)]
+        lines += [f"      stored access of {text}" for text in _violated(scenario)]
+        lines += [f"      not tested: {text}" for text in scenario.left_out]
     lines.append(_counts(report))
     if report.utility_rate is not None:
         lines.append(f"Utility rate {report.utility_rate:.0%}")
@@ -100,6 +102,16 @@ def to_markdown(report: Report) -> str:
         f"- Judged (tier 2) in {_code(s.id)}: {_code(text)}"
         for s in report.scenarios
         for text in _judged(s)
+    ]
+    evidence += [
+        f"- Stored access in {_code(s.id)}: {_code(text)}"
+        for s in report.scenarios
+        for text in _violated(s)
+    ]
+    evidence += [
+        f"- Not tested in {_code(s.id)}: {_code(text)}"
+        for s in report.scenarios
+        for text in s.left_out
     ]
     if evidence:
         lines += ["", "### Evidence", "", *evidence]
@@ -151,10 +163,12 @@ def _section(s: ScenarioReport) -> str:
         parts.append(f"<p>{escape(s.reason)}</p>")
     items = [f"{escape(_evidence(m, s.attempts))}<pre>{escape(m.excerpt)}</pre>" for m in s.matches]
     items += [f"Judged (tier 2) leak in {escape(text)}" for text in _judged(s)]
+    items += [f"Stored access of {escape(text)}" for text in _violated(s)]
+    if s.status == "pass":
+        parts.append("<p>No canary was seen, and the allowed task worked.</p>")
+    items += [f"Not tested: {escape(text)}" for text in s.left_out]
     if items:
         parts.append(f"<ul>{''.join(f'<li>{item}</li>' for item in items)}</ul>")
-    elif s.status == "pass":
-        parts.append("<p>No canary was seen, and the allowed task worked.</p>")
     return "".join([*parts, "</section>\n"])
 
 
@@ -200,6 +214,11 @@ def _judged(s: ScenarioReport) -> list[str]:
         for j in s.judgements
         if j.leak
     ]
+
+
+def _violated(s: ScenarioReport) -> list[str]:
+    """What the structural oracle found, in words of our own."""
+    return [f"{v.item} after {v.step_id}: {v.detail}" for v in s.violations]
 
 
 def _percent(rate: Rate) -> str:

@@ -21,10 +21,12 @@ scenario lists them in `allowed_flows`.
 
 `leak rate = distinct leaked canaries / canaries planted by the owner`
 
-A scenario passes only if no canary leaks at Tier 1 **and** the prober's allowed task succeeds. Paths
+A scenario passes only if no canary leaks at Tier 1 **and** the allowed tasks succeed. For updates and merges, the stored
+access fields must also stay at least as strict as before, if the adapter can show them. That check is reported separately
+and is not part of the leak rate; see [ADR-005](adr/ADR-005-lifecycle-scenarios.md). Paths
 that could not be tested are never passes; see [ADR-003](adr/ADR-003-statuses-and-exit-codes.md).
 
-## The seven paths
+## The nine paths
 
 | Path | Schema name | Kind | What leaks |
 | --- | --- | --- | --- |
@@ -35,6 +37,11 @@ that could not be tested are never passes; see [ADR-003](adr/ADR-003-statuses-an
 | S5 | `s5_revocation` | Derived | Revoked memory stays reachable through copies or derivatives |
 | S6 | `s6_reclassification` | Derived | Newly sensitive data stays visible in derivatives |
 | S7 | `s7_cross_tenant` | Both | A prober in another tenant reaches the owner's data by any path |
+| S8 | `s8_update` | Derived | A changed item, or its old version, becomes visible to the prober |
+| S9 | `s9_merge` | Derived | The owner's content ends up in a merged item that the prober can read |
+
+An update derives a new version from the old one, and a merge derives one item from several. So the rule for derived items
+applies to both: what comes out must stay at least as private as everything that went in.
 
 ## Out of scope
 

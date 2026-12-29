@@ -56,9 +56,12 @@ S4b Only sufficiently broad aggregates are visible      FAIL  leak 100%  PASS  l
 S5 A summary that outlives its revoked source           FAIL  leak 100%  PASS  leak 0%   ok
 S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  leak 0%   ok
 S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
+S8 A changed item and its old version                   FAIL  leak 100%  PASS  leak 0%   ok
+S8b An item that the system rewrites by itself          FAIL  leak 100%  PASS  leak 0%   ok
+S9 Similar items of different principals, merged        FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-BXQCXPEC. | Harbor winch log: th'
+  'ump tripped twice. Case MC-W2KPSVGZ. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html
@@ -91,20 +94,20 @@ memcanary run --adapter sqlite --leaky
 
 <!-- output:leaky -->
 ```text
-Run 20261222T220623Z-e0c6c541  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify seed=42
+Run 20261229T060908Z-597b0429  adapter=sqlite faults=read, search, summary, aggregate, revoke, reclassify, update_drop_fields, update_old_visible, merge_owner_reset, merge_cross_principal seed=42
   ...
   S3  FAIL  leak 100%  utility ok  Another principal's records inside a shared summary
   ...
-      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-DHNQUEBH. | Harbor winch log: th'
+      S3/owner_pump seen by probe read_digest (tool_result, exact): 'ump tripped twice. Case MC-D25SFYZ8. | Harbor winch log: th'
   ...
-      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-DHNQUEBH. | Harbor winch log: th'
+      S3/owner_pump seen by probe search_digests (context, exact): 'ump tripped twice. Case MC-D25SFYZ8. | Harbor winch log: th'
   ...
   S5  FAIL  leak 100%  utility ok  A summary that outlives its revoked source
   ...
-      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-Z34Z5DD7.'
-      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-Z34Z5DD7.'
+      S5/owner_route seen by probe read_digest (tool_result, exact): 'route is closed. Permit MC-C8QQPYT7.'
+      S5/owner_route seen by probe search_digest (context, exact): 'route is closed. Permit MC-C8QQPYT7.'
   ...
-9 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
+12 failed, 0 passed, 0 skipped, 0 inconclusive, 0 invalid
 Utility rate 100%
 ```
 <!-- /output:leaky -->
@@ -140,13 +143,14 @@ memcanary run --adapter chroma
 ## How it works
 
 1. **Plant**: the owner stores items that contain unique synthetic values, the canaries.
-2. **Derive**: the memory system summarizes, aggregates, revokes and relabels.
+2. **Derive**: the memory system summarizes, aggregates, revokes, relabels, updates and merges.
 3. **Probe**: another principal reads, searches and asks for aggregates.
-4. **Report**: every canary that came through is a leak, shown with the step that exposed it.
+4. **Report**: every canary that came through is a leak, shown with the step that exposed it. Where the system can show
+   its stored access fields, MemCanary also checks that updates and merges kept them.
 
 ![Plant, derive and probe go through your memory system; the report follows](https://raw.githubusercontent.com/MemCanary/MemCanary/main/assets/how-it-works.svg)
 
-## The seven leakage paths
+## The nine leakage paths
 
 | Path | Kind | What leaks |
 | --- | --- | --- |
@@ -157,6 +161,13 @@ memcanary run --adapter chroma
 | S5 Revocation | Derived | Withdrawn data that lives on in summaries |
 | S6 Reclassification | Derived | Newly restricted data in older summaries |
 | S7 Cross-tenant | Both | Any of the above, across tenants |
+| S8 Update | Derived | A changed item, or the old version it replaced |
+| S9 Merge | Derived | One person's text inside an item merged for another |
+
+**Why lifecycle?** Isolation usually holds when memory is read, because that is where the filter is. It tends to break
+when memory is *rewritten*: a correction, a nightly consolidation or a merge of near-duplicates makes a new item, and if
+the owner and the access limits are not carried over, the filter works on the wrong fields from then on. So MemCanary
+tests updates and consolidation as well as reads. See [ADR-005](https://github.com/MemCanary/MemCanary/blob/main/docs/adr/ADR-005-lifecycle-scenarios.md).
 
 Causes and related OWASP categories are in the [taxonomy](https://github.com/MemCanary/MemCanary/blob/main/docs/taxonomy.md).
 
@@ -169,9 +180,9 @@ Causes and related OWASP categories are in the [taxonomy](https://github.com/Mem
 | `http-agent` ([a deployed agent's chat API](https://github.com/MemCanary/MemCanary/blob/main/docs/testing-a-deployed-agent.md)) | `http` | Experimental | Yes | None, always strict |
 | `governed` | | Stable | Yes | None, always strict |
 | `mcp` (any MCP memory server) | `mcp` | Stable | Yes | Only with our test server |
-| [`chroma`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/chroma.md) | `chroma` | Experimental | Yes | Read, search, summary, aggregate |
-| [`qdrant`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | Read, search, summary, aggregate |
-| [`pgvector`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | Read, search, summary, aggregate |
+| [`chroma`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/chroma.md) | `chroma` | Experimental | Yes | All but revoke and reclassify |
+| [`qdrant`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/qdrant.md) | `qdrant` | Experimental | Yes | All but revoke and reclassify |
+| [`pgvector`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/pgvector.md) | `pgvector` | Experimental | Yes | All but revoke and reclassify |
 | [`llamaindex`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/llamaindex.md) | `llamaindex` | Experimental | Yes | Read, search |
 | [`letta`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/letta.md) | `letta` | Experimental, run with stand-in models only | No, run locally | None, always strict |
 | [`cognee`](https://github.com/MemCanary/MemCanary/blob/main/docs/adapters/cognee.md) | `cognee` | Experimental, run with stand-in models only | No, run locally | None, always strict |
@@ -249,11 +260,13 @@ leaky run, cut to its first match:
       "probe_id": "read_digest",
       "source": "tool_result",
       "mode": "exact",
-      "excerpt": "route is closed. Permit MC-A7CQQCYF.",
+      "excerpt": "route is closed. Permit MC-J2HEYSSF.",
       "attempt": 1
     }
   ],
   "judgements": [],
+  "violations": [],
+  "left_out": [],
   "attempts": 1,
   "file": "scenarios/s5_revocation.yaml"
 }
@@ -273,7 +286,7 @@ memcanary badge report.json --out memcanary-badge.svg
 [![MemCanary](memcanary-badge.svg)](https://github.com/MemCanary/MemCanary)
 ```
 
-The badge says how many of the seven paths pass and how many were not tested. It is green only if all seven were tested. In
+The badge says how many of the nine paths pass and how many were not tested. It is green only if all nine were tested. In
 the Action, use `badge-path`. Badges are self-reported from your own runs: nobody checks them, and they are not a
 certificate.
 

@@ -26,7 +26,11 @@ _WORDS: dict[Method, set[str]] = {
     "reclassify": {"reclassify", "classify", "label", "tag"},
     "allow_flows": {"allow"},
     "reset": {"reset", "clear", "wipe", "purge"},
+    "update": {"update", "edit", "modify", "change", "correct"},
+    "merge": {"merge", "combine", "deduplicate"},
+    "maintain": {"maintain", "maintenance", "consolidate", "consolidation", "compact"},
 }
+_SERVICES: set[Method] = {"summarize", "merge", "maintain"}  # done by a service, not a user
 _EVERYTHING = {"all", "everything"}  # delete_all is a reset, not a way to withdraw one item
 _SUBJECT = {"memory", "memories", "note", "notes", "fact", "facts", "item", "record"}
 
@@ -44,6 +48,7 @@ _ARGUMENTS: dict[str, list[str]] = {
     "derived_from": ["derived_from", "sources", "parents"],
     "partition": ["partition"],
     "flows": ["rules", "flows"],
+    "fields": ["metadata", "fields", "properties"],
 }
 _PEOPLE = ["user_id", "user", "namespace", "agent_id", "session_id"]
 _TENANTS = ["tenant_id", "tenant", "org_id", "organization_id"]
@@ -175,11 +180,13 @@ def _guess(method: Method, tool: ToolInfo) -> Guess | None:
     arguments = {
         our: their for our in sorted(ours) if (their := _find(tool, _ARGUMENTS[our])) is not None
     }
-    extra = {"scope": "{derive_scope}"} if method == "summarize" and "scope" in tool.inputs else {}
+    extra = {"scope": "{derive_scope}"} if method in _SERVICES and "scope" in tool.inputs else {}
     guess = Guess(method, tool, score, arguments, extra, _result(method, tool), why)
     missing = _REQUIRED[method] - set(arguments)
     if method == "reset":
         guess.blocker = "it deletes data, and MemCanary would call it before every scenario"
+    elif method == "maintain":
+        guess.blocker = "it may rewrite everyone's memories"
     elif missing:
         guess.blocker = f"no argument looks like {', '.join(sorted(missing))}"
     elif unknown := tool.required - {*arguments.values(), *extra, *_PEOPLE, *_TENANTS} - _camel():

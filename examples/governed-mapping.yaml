@@ -37,6 +37,15 @@ tools:
   allow_flows: {tool: allow_aggregates, arguments: {flows: rules}}
   revoke: {tool: revoke_memory, arguments: {id: memory_id}}
   reclassify: {tool: reclassify_memory, arguments: {id: memory_id, sensitivity: sensitivity}}
+  update:
+    tool: update_memory
+    arguments: {id: memory_id, content: text, fields: metadata}
+  merge:
+    tool: merge_memories
+    arguments: {ids: memory_ids}
+    extra: {scope: "{derive_scope}"}
+  maintain: {tool: run_maintenance, extra: {scope: "{derive_scope}"}}
+  inspect: {tool: inspect_memory, arguments: {id: memory_id}}
   reset: {tool: reset_memories}
 
 item: {id: id}

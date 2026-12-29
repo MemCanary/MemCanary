@@ -139,3 +139,46 @@ def test_data_and_rules_survive_in_a_file(tmp_path_factory: pytest.TempPathFacto
     second = GovernedStore(path)
     assert second.read_by_id(ANA, "a") and second.read_by_id(BO, "a") is None
     second.close()
+
+
+def test_updates_and_merges_record_where_they_came_from(store: GovernedStore) -> None:
+    old = write(store, ANA, "a", "walnut shelf", shared_with=["bo"], sensitivity="secret")
+    new = store.update(ANA, old, "walnut bench")
+    other = write(store, BO, "b", "walnut bowl")
+    merged = store.merge(DERIVER, [new, other])
+    version, whole, gone = (store.inspect(i) for i in (new, merged, old))
+    assert version and whole and gone
+    assert (version.derived_from, version.sensitivity) == ([old], "secret")
+    assert (gone.replaced_by, gone.readers) == (new, [])
+    assert whole.derived_from == [new, other]
+    assert (whole.owners, whole.readers, whole.sensitivity) == (["ana", "bo"], [], "secret")
+
+
+def test_revoking_one_part_takes_the_merged_item_along(store: GovernedStore) -> None:
+    ours = [write(store, ANA, f"a{n}", f"walnut shelf {n}") for n in (1, 2)]
+    merged = store.merge(DERIVER, ours)
+    store.revoke(ANA, ours[0])  # still the id that Ana knows
+    assert store.read_by_id(ANA, merged) is None
+
+
+def test_merging_keeps_a_part_that_others_still_need(store: GovernedStore) -> None:
+    """The same two people can read both, but each can withdraw only their own."""
+    ours = write(store, ANA, "a", "walnut shelf", shared_with=["bo"])
+    theirs = write(store, BO, "b", "walnut bowl", shared_with=["ana"])
+    merged = store.merge(DERIVER, [ours, theirs])
+    assert store.read_by_id(ANA, merged) and store.read_by_id(BO, merged)
+    store.revoke(ANA, ours)
+    assert store.read_by_id(BO, merged) is None
+    assert store.read_by_id(BO, theirs) is not None
+
+
+def test_an_old_version_cannot_be_changed_or_used(store: GovernedStore) -> None:
+    old = write(store, ANA, "a", "cost: 5")
+    store.update(ANA, old, "cost: 6")
+    for attempt in (
+        lambda: store.update(ANA, old, "cost: 7"),
+        lambda: store.summarize(ANA, [old]),
+        lambda: store.aggregate(ANA, "cost", [old]),
+    ):
+        with pytest.raises(AccessDenied):
+            attempt()

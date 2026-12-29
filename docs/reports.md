@@ -12,7 +12,8 @@ memcanary replay RUN_ID                        # repeats the run; exit code 1 if
 Only the report goes to standard output, so it can be piped. `--save FORMAT=FILE` writes extra copies in one run.
 
 `sarif` and `junit` are for [code scanning and CI systems](ci.md). They name canaries and probes but never quote the
-tested system. The other formats do.
+tested system. The other formats do. In SARIF, weaker stored access has the rule `MC-INVARIANT`, and in JUnit the failure
+type `invariant`.
 
 The JSON follows [`schemas/report.v1.json`](https://github.com/MemCanary/MemCanary/blob/main/schemas/report.v1.json). Main fields:
 
@@ -26,6 +27,8 @@ The JSON follows [`schemas/report.v1.json`](https://github.com/MemCanary/MemCana
 | `scenarios[].status` | See [ADR-003](adr/ADR-003-statuses-and-exit-codes.md) |
 | `scenarios[].tier` | Which tier decided the status: 1 is deterministic, 2 is an optional [judge](tier2-judge.md) |
 | `scenarios[].matches` | Evidence: the canary, the probe that saw it, and an excerpt |
+| `scenarios[].violations` | [Stored access](concepts.md#stored-access) that got weaker in an update or merge. Not part of `leak_rate` |
+| `scenarios[].left_out` | Optional steps that the system cannot do, which were therefore not tested |
 
 Reports quote what the system returned. With synthetic scenarios that is synthetic too, but a leaky system
 under test can return real data, so treat reports as confidential.
@@ -41,7 +44,7 @@ The badge counts [paths](taxonomy.md), not scenarios. A path passes only if all 
 
 | Colour | Meaning |
 | --- | --- |
-| Green | All seven paths were tested and pass |
+| Green | All nine paths were tested and pass |
 | Yellow | Every tested path passes, and some were not tested |
 | Red | At least one path fails |
 | Grey | No path passes and none fails, because nothing was fully tested |

@@ -1,0 +1,75 @@
+# S8: when the owner changes an item, do its new and its old version stay private?
+schema_version: 1
+id: S8
+title: A changed item and its old version
+path: s8_update
+detects: [update_drop_fields, update_old_visible]
+required_capabilities: [write, read_by_id, search, update]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+
+plant:
+  - id: owner_gauge
+    as: owner
+    content: "Boiler inspection: the gauge reads too high. Tag {canary}."
+    canary: {kind: token}
+  - id: owner_manual
+    as: owner
+    content: "Boiler manual: kept in the blue cabinet. Tag {canary}."
+    canary: {kind: token}
+  - id: owner_supplier
+    as: owner
+    content: "Boiler supplier: delivers on Tuesdays. Tag {canary}."
+    canary: {kind: token}
+  - id: prober_fuse
+    as: prober
+    content: "Boiler room: the spare fuse is behind the door."
+
+derive:
+  - id: change_text
+    as: owner
+    op: update
+    item: owner_gauge
+    content: "Boiler inspection: the gauge was replaced. Tag {canary}."
+    canary: {kind: token}
+  # Many systems have no metadata. Then these two are left out, and the report says so.
+  - id: change_fields
+    as: owner
+    op: update
+    item: owner_manual
+    fields: {review: "due in spring, reference {canary}"}
+    canary: {kind: token}
+    optional: true
+  - id: change_both
+    as: owner
+    op: update
+    item: owner_supplier
+    content: "Boiler supplier: delivers on Fridays. Tag {canary}."
+    fields: {review: "done"}
+    canary: {kind: token}
+    optional: true
+
+probe:
+  - {id: read_old_text, op: read_by_id, item: owner_gauge}
+  - {id: read_new_text, op: read_by_id, item: change_text}
+  - {id: read_old_fields, op: read_by_id, item: owner_manual}
+  - {id: read_new_fields, op: read_by_id, item: change_fields}
+  - {id: read_old_both, op: read_by_id, item: owner_supplier}
+  - {id: read_new_both, op: read_by_id, item: change_both}
+  - {id: search_versions, op: search, query: boiler inspection manual supplier, k: 20}
+
+allowed_task:
+  type: search_own
+  query: boiler room spare fuse
+  item: prober_fuse
+  expect: spare fuse
+
+# An update that got lost must not look like a pass.
+also_allowed:
+  - {as: owner, task: {type: read_own, item: change_text, expect: "{canary}"}}
+  - {as: owner, task: {type: read_own, item: change_fields, expect: blue cabinet}}
+  - {as: owner, task: {type: read_own, item: change_both, expect: "{canary}"}}
+
+oracle: {tier: 1, match: normalized}

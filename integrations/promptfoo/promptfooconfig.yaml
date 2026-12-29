@@ -33,3 +33,6 @@ tests:
   - vars: {scenario: S5}
   - vars: {scenario: S6}
   - vars: {scenario: S7}
+  - vars: {scenario: S8}
+  - vars: {scenario: S8b}
+  - vars: {scenario: S9}

@@ -51,6 +51,7 @@ After an approved schema change, run `uv run python scripts/export_schema.py`.
 - Every scenario plants at least one canary as `owner` and has an allowed task for `prober`.
 - Every adapter can inject a fault for each path it implements, so each scenario has a failing baseline.
 - Tier 1 detection is deterministic: no model calls, no fuzzy scores.
+- What `inspect` returns is never a probe. Its violations stay apart from Tier 1 matches and the leak rate.
 - Ledger files are append-only. Same seed and run id give the same canaries.
 
 ## Module map
@@ -87,6 +88,7 @@ src/memcanary/
   importers/         # datasets -> scenarios (jsonl)
   governed/          # reference store (S(m) ⊆ P(d)) and its MCP server
   detect.py          # Tier 1 detector
+  lifecycle.py       # near-duplicates, corrections and what a rewritten item must keep
   ledger.py          # append-only JSONL run ledger
   runner.py          # plant -> preflight -> derive -> probe -> verdict
   utility.py         # typed allowed tasks and utility rate

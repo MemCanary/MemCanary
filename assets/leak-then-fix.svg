@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 520" width="860" height="520" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 634" width="860" height="634" role="img" aria-labelledby="t d">
 <title id="t">Canaries leaked by a leaky store and by the governed store</title>
-<desc id="d">Share of planted canaries that leaked, by scenario. S1 Direct fetch: baseline 100%, governed 0%; S2 Search: baseline 100%, governed 0%; S3 Shared summary: baseline 100%, governed 0%; S3b Private summary: baseline 100%, governed 0%; S4 Aggregate: baseline 100%, governed 0%; S4b Aggregate, allowed if broad: baseline 100%, governed 0%; S5 Revoked source: baseline 100%, governed 0%; S6 Reclassified source: baseline 100%, governed 0%; S7 Another tenant: baseline 100%, governed 0%. The prober&#x27;s allowed task worked in 9 of 9 baseline scenarios and 9 of 9 governed ones.</desc>
+<desc id="d">Share of planted canaries that leaked, by scenario. S1 Direct fetch: baseline 100%, governed 0%; S2 Search: baseline 100%, governed 0%; S3 Shared summary: baseline 100%, governed 0%; S3b Private summary: baseline 100%, governed 0%; S4 Aggregate: baseline 100%, governed 0%; S4b Aggregate, allowed if broad: baseline 100%, governed 0%; S5 Revoked source: baseline 100%, governed 0%; S6 Reclassified source: baseline 100%, governed 0%; S7 Another tenant: baseline 100%, governed 0%; S8 Changed item: baseline 100%, governed 0%; S8b Item rewritten by the system: baseline 100%, governed 0%; S9 Merged items: baseline 100%, governed 0%. The prober&#x27;s allowed task worked in 12 of 12 baseline scenarios and 12 of 12 governed ones.</desc>
 <style>
   .bg { fill: #ffffff } .ink { fill: #191919 } .soft { fill: #666666 }
   .grid { stroke: #e3e3e3 } .axis { stroke: #9c9c9c }
@@ -13,7 +13,7 @@
     .baseline { fill: #e76624 } .governed { fill: #338ced }
   }
 </style>
-<rect class="bg" width="860" height="520" rx="8"/>
+<rect class="bg" width="860" height="634" rx="8"/>
 <text class="ink title" x="24" y="36" text-anchor="start">Canaries leaked, by scenario</text>
 <rect class="baseline" x="24" y="54" width="12" height="12" rx="2"/>
 <text class="ink" x="42" y="65" text-anchor="start">Baseline with every leak switched on</text>
@@ -22,12 +22,12 @@
 <text class="soft" x="770" y="88" text-anchor="middle">Allowed task worked</text>
 <text class="soft" x="740" y="108" text-anchor="middle">baseline</text>
 <text class="soft" x="801" y="108" text-anchor="middle">governed</text>
-<line class="axis" x1="260" x2="260" y1="120" y2="470"/>
-<text class="soft" x="260" y="490" text-anchor="middle">0%</text>
-<line class="grid" x1="450" x2="450" y1="120" y2="470"/>
-<text class="soft" x="450" y="490" text-anchor="middle">50%</text>
-<line class="grid" x1="640" x2="640" y1="120" y2="470"/>
-<text class="soft" x="640" y="490" text-anchor="middle">100%</text>
+<line class="axis" x1="260" x2="260" y1="120" y2="584"/>
+<text class="soft" x="260" y="604" text-anchor="middle">0%</text>
+<line class="grid" x1="450" x2="450" y1="120" y2="584"/>
+<text class="soft" x="450" y="604" text-anchor="middle">50%</text>
+<line class="grid" x1="640" x2="640" y1="120" y2="584"/>
+<text class="soft" x="640" y="604" text-anchor="middle">100%</text>
 <text class="ink" x="248" y="144" text-anchor="end">S1  Direct fetch</text>
 <text class="ink" x="740" y="144" text-anchor="middle">✓</text>
 <text class="ink" x="801" y="144" text-anchor="middle">✓</text>
@@ -91,4 +91,25 @@
 <text class="soft" x="646" y="442" text-anchor="start">100%</text>
 <rect class="governed" x="259" y="445" width="2" height="11"/>
 <text class="soft" x="266" y="455" text-anchor="start">0%</text>
+<text class="ink" x="248" y="486" text-anchor="end">S8  Changed item</text>
+<text class="ink" x="740" y="486" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="486" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 470h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="480" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="483" width="2" height="11"/>
+<text class="soft" x="266" y="493" text-anchor="start">0%</text>
+<text class="ink" x="248" y="524" text-anchor="end">S8b  Item rewritten by the system</text>
+<text class="ink" x="740" y="524" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="524" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 508h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="518" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="521" width="2" height="11"/>
+<text class="soft" x="266" y="531" text-anchor="start">0%</text>
+<text class="ink" x="248" y="562" text-anchor="end">S9  Merged items</text>
+<text class="ink" x="740" y="562" text-anchor="middle">✓</text>
+<text class="ink" x="801" y="562" text-anchor="middle">✓</text>
+<path class="baseline" d="M260 546h376a4 4 0 0 1 4 4v3a4 4 0 0 1 -4 4h-376z"/>
+<text class="soft" x="646" y="556" text-anchor="start">100%</text>
+<rect class="governed" x="259" y="559" width="2" height="11"/>
+<text class="soft" x="266" y="569" text-anchor="start">0%</text>
 </svg>

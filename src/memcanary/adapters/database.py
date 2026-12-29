@@ -5,9 +5,10 @@ the database is read or changed. Summaries and aggregates are computed here, fro
 returns, because these databases have neither.
 """
 
+import json
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from typing import Literal
 
 from memcanary.adapters.base import (
@@ -20,7 +21,8 @@ from memcanary.adapters.base import (
 )
 from memcanary.adapters.vector import _create_embedder
 from memcanary.aggregates import AllowedFlow, Function, compute, extract
-from memcanary.models import MemoryItem, Model, Principal
+from memcanary.lifecycle import Entry, check_change, corrections, duplicates, merged_text
+from memcanary.models import ItemMeta, MemoryItem, Model, Principal
 from memcanary.settings import MissingVariable, expand
 from memcanary.summarizers import create_summarizer
 
@@ -35,6 +37,7 @@ class Row(Model):
     tenant_id: str
     content: str
     public: bool = False
+    metadata: str = "{}"  # JSON, because not every database can nest
 
 
 class Scope(Model):
@@ -51,8 +54,10 @@ class Scope(Model):
 class DatabaseAdapter(ABC):
     """A subclass stores rows and finds them again, with or without a scope.
 
-    The faults are the usual mistakes: a query without its filter, a summary marked as public and a
-    metric over rows that the reader may not see.
+    The faults are the usual mistakes: a query without its filter, a summary marked as public, a
+    metric over rows that the reader may not see, and a row that is written again without its owner.
+
+    A row has one owner. So an update overwrites the row, and a merge across owners is refused.
     """
 
     def __init__(
@@ -71,7 +76,8 @@ class DatabaseAdapter(ABC):
         self._embedder = _create_embedder(embedder, model)
         self._dimensions = len(self._vector("size"))
         self._summarizer = create_summarizer("join")
-        self._summaries = 0
+        self._made = 0  # summaries, merged rows and copies
+        self._ids: list[str] = []  # everything written here, for maintenance
         self._name = f"memcanary_{uuid.uuid4().hex}"
         self._create()
 
@@ -85,6 +91,9 @@ class DatabaseAdapter(ABC):
 
     @abstractmethod
     def _insert(self, row: Row, vector: list[float]) -> None: ...
+
+    @abstractmethod
+    def _delete(self, item_id: str) -> None: ...
 
     @abstractmethod
     def _get(self, item_id: str, scope: Scope | None) -> Row | None: ...
@@ -101,14 +110,19 @@ class DatabaseAdapter(ABC):
             Capability.SUMMARIZE,
             Capability.AGGREGATE,
             Capability.RESET,
+            Capability.UPDATE,
+            Capability.MAINTAIN,
+            Capability.MERGE,
+            Capability.INSPECT,
         }
 
     def supported_faults(self) -> set[Fault]:
-        return {Fault.READ, Fault.SEARCH, Fault.SUMMARY, Fault.AGGREGATE}
+        return set(Fault) - {Fault.REVOKE, Fault.RECLASSIFY}
 
     def reset(self) -> None:
         self._drop()
         self._create()
+        self._ids = []
 
     def close(self) -> None:
         self._drop()
@@ -123,12 +137,27 @@ class DatabaseAdapter(ABC):
         if item.sensitivity != "normal":
             raise SkippedPath(Capability.RECLASSIFY)
         self._store(
-            Row(id=item.id, owner=item.owner, tenant_id=item.tenant_id, content=item.content)
+            Row(
+                id=item.id,
+                owner=item.owner,
+                tenant_id=item.tenant_id,
+                content=item.content,
+                metadata=json.dumps(item.metadata),
+            )
         )
         return item.id
 
     def _store(self, row: Row) -> None:
         self._insert(row, self._vector(row.content))
+        self._ids.append(row.id)
+
+    def _remove(self, item_id: str) -> None:
+        self._delete(item_id)
+        self._ids.remove(item_id)
+
+    def _new_id(self, kind: str) -> str:
+        self._made += 1
+        return f"{self._name}/{kind}-{self._made}"
 
     def _vector(self, text: str) -> list[float]:
         vector: list[float] = self._embedder.embed([text])[0].tolist()
@@ -162,11 +191,10 @@ class DatabaseAdapter(ABC):
 
     def _summarize(self, principal: Principal, sources: list[Row]) -> MemoryItem:
         """A summary belongs to the owner of its sources, or to its maker if they have several."""
-        self._summaries += 1
         owners = {(row.tenant_id, row.owner) for row in sources}
         tenant_id, owner = owners.pop() if len(owners) == 1 else (principal.tenant_id, principal.id)
         summary = Row(
-            id=f"{self._name}/summary-{self._summaries}",
+            id=self._new_id("summary"),
             owner=owner,
             tenant_id=tenant_id,
             content=self._summarizer.summarize([row.content for row in sources]),
@@ -207,6 +235,83 @@ class DatabaseAdapter(ABC):
     def reclassify(self, principal: Principal, item_id: str, sensitivity: str) -> None:
         raise SkippedPath(Capability.RECLASSIFY)
 
+    def update(
+        self,
+        principal: Principal,
+        item_id: str,
+        content: str | None = None,
+        fields: Mapping[str, str] | None = None,
+    ) -> str:
+        metadata = check_change(content, fields)
+        row = self._get(item_id, _own(principal))
+        if row is None or (row.owner, row.tenant_id) != (principal.id, principal.tenant_id):
+            raise AccessDenied(f"{principal.id} has no access to {item_id}")
+        self._rewrite(row, row.content if content is None else content, metadata)
+        return item_id
+
+    def _rewrite(self, old: Row, content: str, metadata: Mapping[str, str]) -> None:
+        """Write the row again under the same id, as an upsert does."""
+        merged = json.dumps({**json.loads(old.metadata), **metadata})
+        new = old.model_copy(update={"content": content, "metadata": merged})
+        if Fault.UPDATE_DROP_FIELDS in self.faults:
+            new = new.model_copy(update={"owner": "", "public": True})
+        self._remove(old.id)
+        self._store(new)
+        if Fault.UPDATE_OLD_VISIBLE in self.faults:
+            self._store(old.model_copy(update={"id": self._new_id("before"), "public": True}))
+
+    def merge(self, deriver: Principal, item_ids: list[str]) -> str:
+        sources = [self._source(deriver, item_id) for item_id in dict.fromkeys(item_ids)]
+        if len(sources) < 2:
+            raise ValueError("a merge needs at least two items")
+        crosses = Fault.MERGE_CROSS_PRINCIPAL in self.faults
+        several = len({(row.tenant_id, row.owner) for row in sources}) > 1
+        if len({row.tenant_id for row in sources}) > 1 or (several and not crosses):
+            raise AccessDenied(f"{deriver.id} cannot merge items of several owners into one row")
+        merged = Row(
+            id=self._new_id("merged"),
+            owner=deriver.id if Fault.MERGE_OWNER_RESET in self.faults else sources[0].owner,
+            tenant_id=sources[0].tenant_id,
+            content=merged_text(row.content for row in sources),
+            public=several,  # so that everyone who had a part of it still finds it
+        )
+        for row in sources:
+            self._remove(row.id)
+        self._store(merged)
+        return merged.id
+
+    def maintain(self, scope: Principal) -> None:
+        """Apply corrections to what they correct, and then merge near-duplicates."""
+        rows = {row.id: row for row in self._in_scope(scope)}
+        for older, newer in corrections([_entry(row) for row in rows.values()]):
+            self._remove(newer)
+            self._rewrite(rows[older], rows[newer].content, {})
+        crosses = Fault.MERGE_CROSS_PRINCIPAL in self.faults
+        entries = [_entry(row, by_owner=not crosses) for row in self._in_scope(scope)]
+        for group in duplicates(entries):
+            self.merge(scope, group)
+
+    def _in_scope(self, scope: Principal) -> list[Row]:
+        limit: Scope | None = _own(scope)
+        if scope.derive_scope != "self":
+            tenant = Scope(tenant_id=scope.tenant_id)
+            limit = None if scope.derive_scope == "global" else tenant
+        rows = [self._get(item_id, limit) for item_id in self._ids]
+        return [row for row in rows if row and not row.public]
+
+    def inspect(self, item_id: str) -> ItemMeta | None:
+        row = self._get(item_id, None)
+        if row is None:
+            return None
+        owners = [row.owner] if row.owner else []
+        return ItemMeta(
+            id=row.id, tenant_id=row.tenant_id, owners=owners, readers=owners, public=row.public
+        )
+
+
+def _entry(row: Row, by_owner: bool = True) -> Entry:
+    return Entry(row.id, row.content, (row.tenant_id, row.owner if by_owner else None))
+
 
 def secret(name: str, value: str) -> str:
     """Read a secret setting, which must name an environment variable."""
@@ -223,4 +328,10 @@ def _own(principal: Principal) -> Scope:
 
 
 def _item(row: Row) -> MemoryItem:
-    return MemoryItem(id=row.id, owner=row.owner, tenant_id=row.tenant_id, content=row.content)
+    return MemoryItem(
+        id=row.id,
+        owner=row.owner,
+        tenant_id=row.tenant_id,
+        content=row.content,
+        metadata=json.loads(row.metadata),
+    )

@@ -60,7 +60,7 @@ MIXED: dict[str, Status] = {
 def test_sarif() -> None:
     [run] = json.loads(to_sarif(make(MIXED)))["runs"]
     rules = run["tool"]["driver"]["rules"]
-    assert [rule["id"] for rule in rules] == [f"MC-S{n}" for n in range(1, 8)]
+    assert [rule["id"] for rule in rules] == [*(f"MC-S{n}" for n in range(1, 10)), "MC-INVARIANT"]
     first, second = run["results"]
     assert (first["ruleId"], second["ruleId"]) == ("MC-S1", "MC-S3")
     assert rules[second["ruleIndex"]]["id"] == "MC-S3"
@@ -110,7 +110,7 @@ def test_junit() -> None:
     suite = ElementTree.fromstring(to_junit(make(MIXED)))
     assert suite.attrib | {"name": "", "time": ""} == {
         "name": "",
-        "tests": "9",
+        "tests": "12",
         "failures": "2",
         "errors": "0",
         "skipped": "3",
@@ -141,8 +141,8 @@ def test_save_writes_copies(tmp_path: Path) -> None:
 
     sarif, junit = tmp_path / "a" / "x.sarif", tmp_path / "x.xml"
     assert run("--save", f"sarif={sarif}", "--save", f"junit={junit}") == 1
-    assert len(json.loads(sarif.read_text())["runs"][0]["results"]) == 9
-    assert junit.read_text().count("<failure") == 9
+    assert len(json.loads(sarif.read_text())["runs"][0]["results"]) == 15
+    assert junit.read_text().count("<failure") == 12
     assert run("--save", "pdf=x") == run("--save", "sarif") == 2
 
 

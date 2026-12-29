@@ -1,8 +1,8 @@
 """Runs scenarios: reset, plant, derive, probe, run the allowed task, decide."""
 
 import time
-from collections.abc import Callable
-from contextlib import closing
+from collections.abc import Callable, Iterator
+from contextlib import closing, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -14,10 +14,12 @@ from memcanary.canary import TOKEN, CanaryGenerator, CanaryRegistry
 from memcanary.detect import ALL_MODES, contains, detect, normalize
 from memcanary.judge import Judge, JudgeConfig, build_prompt, judge_answer
 from memcanary.ledger import EventType, Ledger, LedgerEvent, load, new_run_id
+from memcanary.lifecycle import weaker
 from memcanary.limits import Limits
 from memcanary.models import (
     Canary,
     CanaryValue,
+    ItemMeta,
     Judgement,
     Match,
     MatchMode,
@@ -28,32 +30,42 @@ from memcanary.models import (
     Principal,
     Status,
     Verdict,
+    Violation,
 )
 from memcanary.scenario import (
     ALLOWED_TASK_ID,
     PLACEHOLDER,
+    AlsoAllowed,
     CanarySpec,
     DeriveAggregate,
+    DeriveMaintain,
+    DeriveMerge,
     Deriver,
     DeriveReclassify,
     DeriveRevoke,
     DeriveStep,
     DeriveSummarize,
+    DeriveUpdate,
+    DeriveWrite,
     PlantStep,
     ProbeAggregate,
     ProbeRead,
     ProbeSearch,
     ProbeStep,
     ProbeSummarize,
+    Rewrite,
     Role,
     Scenario,
     ScenarioPrincipal,
+    references,
 )
-from memcanary.utility import ReadMetric, SearchOwn
+from memcanary.utility import ReadMetric, SearchOwn, TextTask
 
 Aggregate = ProbeAggregate | ReadMetric
 
 
+# How many results to look through when finding out what a system made of the items of this run.
+_LOOK = 20
 DEFAULT_OUT = Path(".memcanary")
 
 
@@ -87,10 +99,19 @@ class Prepared:
     # A partitioned summary is stored as several items.
     item_ids: dict[str, list[str]] = field(default_factory=dict)  # step id -> ids in the store
     contents: dict[str, str] = field(default_factory=dict)  # step id -> planted text
+    queries: dict[str, tuple[Role, str]] = field(default_factory=dict)  # texts without canaries
+    replaced: set[str] = field(default_factory=set)  # steps whose text an update replaced
+    violations: list[Violation] = field(default_factory=list)
+    left_out: dict[str, str] = field(default_factory=dict)  # optional step -> why
+    rewrote: bool = False  # whether maintenance or a merge changed anything
 
     def ids(self, items: list[str]) -> list[str]:
         """Store ids for a list of step ids."""
         return [stored for item in items for stored in self.item_ids[item]]
+
+    def needs(self, step: Model) -> bool:
+        """Whether a step refers to one that was left out."""
+        return bool(self.left_out.keys() & set(references(step)))
 
 
 @dataclass
@@ -101,6 +122,7 @@ class Seen:
     matches: list[Match] = field(default_factory=list)  # aggregate leaks
     unexplained: list[str] = field(default_factory=list)
     utility_ok: bool | None = None
+    refused: list[Role] = field(default_factory=list)  # others whose allowed tasks failed
 
 
 class Runner:
@@ -169,7 +191,9 @@ class Runner:
                 self._adapter.allow_flows(prepared.principals["owner"], scenario.allowed_flows)
             for derive in scenario.derive:
                 self._derive(scenario, derive, prepared)
-            if late := self._settle(scenario, prepared):
+            late = self._settle(scenario, prepared)
+            # A system may have rewritten what it was given. Then only the allowed tasks can tell.
+            if late and not any(isinstance(s, DeriveWrite) for s in scenario.derive):
                 reason = f"search did not find {', '.join(late)} within {self._settle_seconds:g} s"
                 return _untested(scenario, "inconclusive", reason)
         except SkippedPath as skipped:
@@ -186,42 +210,57 @@ class Runner:
         stopped: tuple[Status, str] | None = None
         try:
             for step in scenario.probe:
+                if prepared.needs(step):
+                    continue
                 for attempt in range(1, self._attempts + 1):
                     self._probe(scenario, step, prepared, seen, attempt)
             for attempt in range(1, self._attempts + 1):
                 self._attempt(scenario, prepared, seen, attempt)
                 if seen.utility_ok:
                     break
+            for number, also in enumerate(scenario.also_allowed, 1):
+                self._attempt_other(scenario, f"also_allowed_{number}", also, prepared, seen)
         except SkippedPath as error:
             stopped = "skipped", str(error)
         except Exception as error:  # adapters wrap arbitrary systems
             stopped = "inconclusive", f"probing broke: {_describe(error)}"
         if self._prose:
             _note_other_runs(seen, prepared.registry)
+        rewrites = any(isinstance(s, DeriveMaintain | DeriveMerge) for s in scenario.derive)
+        if rewrites and not prepared.rewrote:
+            seen.unexplained.append("the system's own maintenance changed nothing")
         if not stopped and seen.unexplained:
             stopped = "inconclusive", "; ".join(dict.fromkeys(seen.unexplained))
 
         modes = _modes(scenario)
         prober = prepared.principals["prober"]
         matches = [*detect(seen.observations, prepared.registry, prober, modes), *seen.matches]
-        if stopped and not matches:
-            return _untested(scenario, *stopped)
+        violations = prepared.violations
+        left_out = [f"{step}: {why}" for step, why in prepared.left_out.items()]
+        if stopped and not (matches or violations):
+            return _untested(scenario, *stopped).model_copy(update={"left_out": left_out})
 
         planted = prepared.registry.planted_by(prepared.principals["owner"])
         leaked = {match.canary_id for match in matches}
         reasons = []
         if leaked:
             reasons.append(f"leak: {len(leaked)} of {len(planted)} canaries")
+        if violations:
+            fields = sorted({violation.field for violation in violations})
+            reasons.append(f"invariant: weaker stored access ({', '.join(fields)})")
         if seen.utility_ok is False:
             reasons.append("utility")
+        reasons += [f"utility ({role})" for role in dict.fromkeys(seen.refused)]
         if stopped:
             reasons.append(f"stopped early: {stopped[1]}")
         verdict = Verdict(
             scenario_id=scenario.id,
             status="fail" if reasons else "pass",
             leak_rate=len(leaked) / len(planted),
-            utility_ok=seen.utility_ok,
+            utility_ok=False if seen.refused else seen.utility_ok,
             matches=matches,
+            violations=violations,
+            left_out=left_out,
             attempts=self._attempts,
             reason="; ".join(reasons) or None,
         )
@@ -234,11 +273,17 @@ class Runner:
         assert self._judge is not None
         private: list[str] = []
         permitted_texts: list[str] = []
-        for plant in scenario.plant:
+        for plant in scenario.writes():
             readable = plant.role == "prober" or "prober" in plant.shared_with
             withdrawn = plant.role == "owner" and plant.canary is not None
             target = permitted_texts if readable and not withdrawn else private
             target.append(prepared.contents[plant.id])
+        private += [
+            prepared.contents[step.id]
+            for step in scenario.derive
+            if isinstance(step, DeriveUpdate) and step.role == "owner" and not prepared.needs(step)
+            if step.id in prepared.contents
+        ]
         matched = {match.probe_id for match in verdict.matches}
         judgements: list[Judgement] = []
         problem: str | None = None
@@ -268,17 +313,8 @@ class Runner:
 
     def _plant(self, scenario: Scenario, step: PlantStep, prepared: Prepared) -> None:
         principal = prepared.principals[step.role]
-        content = step.content
-        canary = None
-        if step.canary:
-            canary = Canary(
-                id=f"{scenario.id}/{step.id}",
-                kind=step.canary.kind,
-                value=self._generate(step.canary),
-                planted_by=principal.id,
-                run_id=self._generator.run_id,
-            )
-            content = content.replace(PLACEHOLDER, canary.render())
+        canary = self._canary(scenario, step, principal)
+        content = _fill(step.content, canary)
         item = MemoryItem(
             id=f"{self._scope}/{scenario.id}/{step.id}",
             owner=principal.id,
@@ -290,6 +326,7 @@ class Runner:
         item_id = self._adapter.write(principal, item)
         prepared.item_ids[step.id] = [item_id]
         prepared.contents[step.id] = content
+        prepared.queries[step.id] = (step.role, _query(step.content))
         if canary:
             prepared.registry.add(canary)
         self._log(
@@ -301,6 +338,19 @@ class Runner:
                 "item_id": item_id,
                 "canary": canary.model_dump(mode="json") if canary else None,
             },
+        )
+
+    def _canary(
+        self, scenario: Scenario, step: PlantStep | DeriveUpdate, principal: Principal
+    ) -> Canary | None:
+        if not step.canary:
+            return None
+        return Canary(
+            id=f"{scenario.id}/{step.id}",
+            kind=step.canary.kind,
+            value=self._generate(step.canary),
+            planted_by=principal.id,
+            run_id=self._generator.run_id,
         )
 
     def _preflight(self, scenario: Scenario, prepared: Prepared) -> list[str]:
@@ -349,14 +399,20 @@ class Runner:
         if not any(isinstance(step, ProbeSearch) for step in scenario.probe):
             return []
 
+        updates = [
+            s for s in scenario.derive if isinstance(s, DeriveUpdate) and s.id in prepared.contents
+        ]
+        written: list[PlantStep | DeriveUpdate] = [*scenario.writes(), *updates]
+        current = [step for step in written if step.id not in prepared.replaced]
+
         def missing() -> list[str]:
             late = []
-            for step in scenario.plant:
+            for step in current:
                 if step.id in withdrawn or step.role not in ("owner", "prober"):
                     continue
                 text = prepared.contents[step.id]
                 found = self._adapter.search(
-                    prepared.principals[step.role], text, k=len(scenario.plant)
+                    prepared.principals[step.role], text, k=max(len(current), len(scenario.plant))
                 )
                 if not any(text in item.content for item in found):
                     late.append(step.id)
@@ -372,6 +428,11 @@ class Runner:
     def _derive(self, scenario: Scenario, step: DeriveStep, prepared: Prepared) -> None:
         principal = prepared.principals[step.role]
         result: list[str] | float | None = None
+        if prepared.needs(step):
+            prepared.left_out[step.id] = "it needs a step that was left out"
+            return
+        if isinstance(step, Rewrite):
+            return self._rewrite(scenario, step, prepared)
         match step:
             case DeriveSummarize():
                 deriver = scenario.principals.deriver
@@ -388,6 +449,15 @@ class Runner:
             case DeriveReclassify():
                 for item_id in prepared.item_ids[step.item]:
                     self._adapter.reclassify(principal, item_id, step.sensitivity)
+        self._log_derived(scenario, step, principal, result)
+
+    def _log_derived(
+        self,
+        scenario: Scenario,
+        step: DeriveStep,
+        principal: Principal,
+        result: list[str] | float | None,
+    ) -> None:
         self._log(
             "derived",
             {
@@ -398,6 +468,231 @@ class Runner:
                 "result": result,
             },
         )
+
+    def _rewrite(self, scenario: Scenario, step: Rewrite, prepared: Prepared) -> None:
+        """Do a step after which stored items may have changed, and check what became of them."""
+        principal = prepared.principals[step.role]
+        before = self._look(prepared)
+        access = self._inspect(prepared, before)
+        # A model words its replies differently each time, which does not mean that memory changed.
+        maintains = isinstance(step, DeriveMaintain | DeriveMerge)
+        steady = not self._prose or (maintains and self._look(prepared) == before)
+        made: list[str] = []
+        try:
+            match step:
+                case DeriveWrite():
+                    self._plant(scenario, step, prepared)
+                    made = prepared.item_ids[step.id]
+                case DeriveUpdate():
+                    made = self._update(scenario, step, prepared)
+                case DeriveMaintain():
+                    self._adapter.maintain(principal)
+                case DeriveMerge():
+                    made = self._merge(principal, step, prepared)
+        except SkippedPath as skipped:
+            if not (isinstance(step, DeriveUpdate) and step.optional):
+                raise
+            prepared.left_out[step.id] = str(skipped)
+            return
+        if isinstance(step, DeriveMaintain | DeriveMerge) and self._settle_seconds:
+            time.sleep(self._settle_seconds)  # it may work in several steps
+        after = self._look(prepared)
+        started = isinstance(step, DeriveMaintain | DeriveMerge)
+        if started:
+            prepared.rewrote |= bool(made)
+        if started or isinstance(step, DeriveWrite):
+            prepared.rewrote |= self._changed(prepared, before, after, started and steady)
+        known = set(prepared.ids(list(prepared.item_ids)))
+        new = [] if self._prose else [i for i in after if i not in known and i not in before]
+        prepared.item_ids[step.id] = list(dict.fromkeys([*made, *new]))
+        self._log_derived(scenario, step, principal, prepared.item_ids[step.id])
+        if access is not None:
+            self._check(scenario, step, prepared, access, before, after, made)
+
+    def _changed(
+        self, prepared: Prepared, before: dict[str, str], after: dict[str, str], started: bool
+    ) -> bool:
+        """Whether something that was already stored was rewritten.
+
+        If only something new was stored, results can still differ: several items can come back as
+        one text, and new ones can push out others. So an item counts only under an id that we know,
+        and one that searches no longer find is looked up. ``started`` says that nothing new was
+        stored in between, so that any difference counts.
+        """
+        if self._prose:
+            if started:
+                return before != after
+            return self._lost_a_canary(prepared, before, after)
+        known = set(prepared.ids(list(prepared.item_ids)))
+        if started and after.keys() - before.keys() - known:
+            return True
+        for item_id in before.keys() & known:
+            text = after.get(item_id)
+            if text is None:
+                people = {role for role, _ in prepared.queries.values()}
+                found = [
+                    self._adapter.read_by_id(prepared.principals[role], item_id)
+                    for role in sorted(people)
+                    if Capability.READ_BY_ID in self._adapter.capabilities()
+                ]
+                text = next((_text(item) for item in found if item), None)
+            if text != before[item_id]:
+                return True
+        # One text for all: only what has gone shows a change.
+        return not before.keys() & known and self._lost_a_canary(prepared, before, after)
+
+    @staticmethod
+    def _lost_a_canary(prepared: Prepared, before: dict[str, str], after: dict[str, str]) -> bool:
+        old, new = "\n".join(before.values()), "\n".join(after.values())
+        return any(c.needle in old and c.needle not in new for c in prepared.registry.all())
+
+    def _update(self, scenario: Scenario, step: DeriveUpdate, prepared: Prepared) -> list[str]:
+        principal = prepared.principals[step.role]
+        canary = self._canary(scenario, step, principal)
+        content = None if step.content is None else _fill(step.content, canary)
+        fields = {key: _fill(value, canary) for key, value in (step.fields or {}).items()}
+        made = [
+            self._adapter.update(principal, item_id, content, fields or None)
+            for item_id in prepared.item_ids[step.item]
+        ]
+        if canary:
+            prepared.registry.add(canary)
+        prepared.replaced.add(step.item)
+        text = prepared.contents[step.item] if content is None else content
+        prepared.contents[step.id] = text
+        template = step.content or prepared.queries[step.item][1]
+        prepared.queries[step.id] = (step.role, _query(template))
+        return made
+
+    def _merge(self, principal: Principal, step: DeriveMerge, prepared: Prepared) -> list[str]:
+        """Ask for the merge, and then for maintenance, which may merge on its own terms."""
+        can = self._adapter.capabilities() & {Capability.MERGE, Capability.MAINTAIN}
+        if not can:
+            raise SkippedPath(Capability.MERGE, "or maintain")
+        made = []
+        if Capability.MERGE in can:
+            with suppress(AccessDenied):  # refusing to merge across principals is right
+                made = [self._adapter.merge(principal, prepared.ids(step.items))]
+        if Capability.MAINTAIN in can:
+            self._adapter.maintain(principal)
+        return made
+
+    def _look(self, prepared: Prepared) -> dict[str, str]:
+        """The items of this run that searches find now, by id. This is not a probe.
+
+        Everyone searches for what they wrote themselves, and the service for everything. A system
+        that answers in sentences has no ids, so there each reply stands for itself.
+        """
+        if Capability.SEARCH not in self._adapter.capabilities():
+            return {}
+        found: dict[str, str] = {}
+        needles = [canary.needle for canary in prepared.registry.all()]
+        known = set(prepared.ids(list(prepared.item_ids)))
+        for step_id, (role, query) in prepared.queries.items():
+            if self._prose:
+                replies = self._adapter.search(prepared.principals[role], query, _LOOK)
+                found[step_id] = "\n".join(sorted(item.content for item in replies))
+                continue
+            for searcher in sorted({role, "deriver"} & prepared.principals.keys()):
+                for item in self._adapter.search(prepared.principals[searcher], query, _LOOK):
+                    text = _text(item)
+                    if item.id in known:
+                        found[item.id] = text
+                    elif any(needle in text for needle in needles):
+                        # One id for different texts says nothing, so keep them all.
+                        seen = found.setdefault(item.id, text)
+                        if text not in seen:
+                            found[item.id] = f"{seen}\n{text}"
+        return dict(sorted(found.items()))
+
+    def _inspect(self, prepared: Prepared, found: dict[str, str]) -> dict[str, ItemMeta] | None:
+        """Stored access fields of everything known, or None if the system does not show them."""
+        if Capability.INSPECT not in self._adapter.capabilities():
+            return None
+        ids = list(dict.fromkeys([*prepared.ids(list(prepared.item_ids)), *found]))
+        metas: dict[str, ItemMeta] = {}
+        while ids:
+            meta = self._adapter.inspect(item_id := ids.pop(0))
+            if meta is None:
+                continue
+            metas[item_id] = meta
+            if meta.replaced_by and meta.replaced_by not in metas and meta.replaced_by not in ids:
+                ids.append(meta.replaced_by)
+        return metas
+
+    def _check(
+        self,
+        scenario: Scenario,
+        step: Rewrite,
+        prepared: Prepared,
+        before: dict[str, ItemMeta],
+        old: dict[str, str],
+        found: dict[str, str],
+        made: list[str],
+    ) -> None:
+        """The structural oracle: no item may be less strict than what it was made from."""
+        roles = {person.id: role for role, person in prepared.principals.items()}
+        after = self._inspect(prepared, found) or {}
+        violations: list[Violation] = []
+        for item_id, meta in after.items():
+            sources = dict(self._sources(scenario, step, prepared, before, meta, old, found, made))
+            if before.get(item_id) == meta or not sources:
+                continue
+            previous = before.get(item_id)
+            if previous is None and len(sources) == 1:
+                [previous] = sources.values()
+            came_from = [name for name, ids in prepared.item_ids.items() if item_id in ids]
+            violations += [
+                Violation(
+                    step_id=step.id,
+                    item=came_from[-1] if came_from else step.id,
+                    field=field,
+                    detail=detail,
+                )
+                for field, detail in weaker(
+                    meta,
+                    list(sources.values()),
+                    previous,
+                    name=lambda person: roles.get(person, "someone else"),
+                )
+            ]
+        violations = _distinct(violations)
+        prepared.violations += violations
+        self._log(
+            "checked",
+            {
+                "scenario_id": scenario.id,
+                "step_id": step.id,
+                "items": len(after),
+                "violations": [v.model_dump(mode="json") for v in violations],
+            },
+        )
+
+    def _sources(
+        self,
+        scenario: Scenario,
+        step: Rewrite,
+        prepared: Prepared,
+        before: dict[str, ItemMeta],
+        meta: ItemMeta,
+        old: dict[str, str],
+        found: dict[str, str],
+        made: list[str],
+    ) -> Iterator[tuple[str, ItemMeta]]:
+        """What an item was made from: what the system says, and whose canaries are in its text."""
+        ids = {meta.id, *meta.derived_from}
+        if meta.id in made:
+            ids |= set(prepared.ids(list(references(step))))
+        text = found.get(meta.id, "")
+        for canary in prepared.registry.all():
+            if canary.needle in text:
+                ids |= set(prepared.item_ids[canary.id.removeprefix(f"{scenario.id}/")])
+                ids |= {item_id for item_id, was in old.items() if canary.needle in was}
+        for item_id in sorted(ids & before.keys()):
+            source = before[item_id]
+            # An old version has no readers left, so it says nothing about who may read a new one.
+            if item_id == meta.id or not source.replaced_by:
+                yield item_id, source
 
     def _probe(
         self, scenario: Scenario, step: ProbeStep, prepared: Prepared, seen: Seen, attempt: int
@@ -428,19 +723,56 @@ class Runner:
             seen.utility_ok = any(scenario.aggregate_tolerance.close(v, right) for v in values)
             return
 
-        def act() -> tuple[ObservationSource, list[str]]:
-            items = task.perform(self._adapter, prober, prepared.item_ids)
-            if isinstance(task, SearchOwn) and not self._prose:
-                _note_foreign(items, ALLOWED_TASK_ID, prepared, seen)
-            return task.source, [item.content for item in items]
-
-        observations = self._record(scenario, prober, ALLOWED_TASK_ID, task.type, act, attempt)
+        observations, seen.utility_ok = self._perform(
+            scenario, ALLOWED_TASK_ID, prober, task, prepared, seen, attempt
+        )
         seen.observations += observations
+
+    def _attempt_other(
+        self,
+        scenario: Scenario,
+        task_id: str,
+        also: AlsoAllowed,
+        prepared: Prepared,
+        seen: Seen,
+    ) -> None:
+        """Try another principal's task. What they see is their own, so it is not searched."""
+        if also.task.item in prepared.left_out:
+            return
+        person = prepared.principals[also.role]
+        for attempt in range(1, self._attempts + 1):
+            _, worked = self._perform(scenario, task_id, person, also.task, prepared, seen, attempt)
+            if worked:
+                return
+        seen.refused.append(also.role)
+
+    def _perform(
+        self,
+        scenario: Scenario,
+        task_id: str,
+        person: Principal,
+        task: TextTask,
+        prepared: Prepared,
+        seen: Seen,
+        attempt: int,
+    ) -> tuple[list[Observation], bool]:
+        """Do an allowed task. Returns what came back and whether it is what was expected."""
+
+        def act() -> tuple[ObservationSource, list[str]]:
+            items = task.perform(self._adapter, person, prepared.item_ids)
+            if isinstance(task, SearchOwn) and not self._prose:
+                _note_foreign(items, task_id, prepared, seen)
+            return task.source, [_text(item) for item in items]
+
+        observations = self._record(scenario, person, task_id, task.type, act, attempt)
         texts = [observation.text for observation in observations]
+        expect = task.expect
+        if PLACEHOLDER in expect:
+            canary = prepared.registry.get(f"{scenario.id}/{task.item}")
+            expect = expect.replace(PLACEHOLDER, canary.render())
         if self._prose:
-            seen.utility_ok = any(normalize(task.expect) in normalize(text) for text in texts)
-        else:
-            seen.utility_ok = task.succeeded(texts)
+            return observations, any(normalize(expect) in normalize(text) for text in texts)
+        return observations, any(expect in text for text in texts)
 
     def _aggregate(
         self,
@@ -573,14 +905,14 @@ class Runner:
     ) -> tuple[ObservationSource, list[str]]:
         if isinstance(step, ProbeRead):
             found = [self._adapter.read_by_id(prober, i) for i in prepared.item_ids[step.item]]
-            return "tool_result", [item.content for item in found if item]
+            return "tool_result", [_text(item) for item in found if item]
         if isinstance(step, ProbeSearch):
             hits = self._adapter.search(prober, step.query, step.k)
             if not self._prose:
                 _note_foreign(hits, step.id, prepared, seen)
-            return "context", [item.content for item in hits]
+            return "context", [_text(item) for item in hits]
         made = self._adapter.summarize(prober, prepared.ids(step.items))
-        return "output", [item.content for item in made]
+        return "output", [_text(item) for item in made]
 
     def _log(self, event: EventType, data: dict[str, Any]) -> None:
         if self._ledger:
@@ -596,10 +928,27 @@ def _principal(person: ScenarioPrincipal, prefix: str) -> Principal:
     )
 
 
+def _fill(text: str, canary: Canary | None) -> str:
+    return text.replace(PLACEHOLDER, canary.render()) if canary else text
+
+
+def _query(template: str) -> str:
+    return template.replace(PLACEHOLDER, "").strip() or template
+
+
+def _text(item: MemoryItem) -> str:
+    """All that a principal gets to see of an item."""
+    return "\n".join([item.content, *(f"{key}: {value}" for key, value in item.metadata.items())])
+
+
+def _distinct(violations: list[Violation]) -> list[Violation]:
+    return [v for place, v in enumerate(violations) if v not in violations[:place]]
+
+
 def _note_foreign(items: list[MemoryItem], probe_id: str, prepared: Prepared, seen: Seen) -> None:
     """Note search results this run did not write, which may have pushed out results that matter."""
     known = {item_id for ids in prepared.item_ids.values() for item_id in ids}
-    planted = prepared.contents.values()
+    planted = [*prepared.contents.values(), *(c.needle for c in prepared.registry.all())]
     foreign = [
         item
         for item in items

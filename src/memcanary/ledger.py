@@ -15,6 +15,7 @@ EventType = Literal[
     "planted",
     "preflight",
     "derived",
+    "checked",
     "probed",
     "observed",
     "judged",

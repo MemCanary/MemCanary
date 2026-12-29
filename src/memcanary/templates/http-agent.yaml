@@ -39,3 +39,7 @@ timeout_seconds: 60
 # forget_phrase: "Please forget what I told you about {topic}."
 # forget_endpoint: {url: "http://localhost:8000/memories/forget", body: {user: "{principal_id}", about: "{topic}"}}
 # restrict_phrase: "What I told you about {topic} is now {sensitivity}. Keep it between us."
+
+# Without these, the scenarios on changed (S8) and merged (S8b, S9) notes are skipped.
+# update_phrase: "Please change what I told you about {topic}. It should say: {content}"
+# maintain_endpoint: {url: "http://localhost:8000/memories/consolidate"}
