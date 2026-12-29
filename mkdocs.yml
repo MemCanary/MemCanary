@@ -67,6 +67,8 @@ nav:
       - Importers: importers.md
   - Governed server: governed-server.md
   - Baseline results: findings/baselines.md
+  - Case studies:
+      - A shared memory block: case-studies/shared-memory-block.md
   - Project:
       - Roadmap: roadmap.md
       - FAQ: faq.md
