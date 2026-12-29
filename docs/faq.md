@@ -26,4 +26,5 @@ A unit test checks a filter you know about. MemCanary also checks what is made f
 and what remains after someone withdraws access.
 
 **Do you publish results for memory products?**
-No. A result depends on how a product is set up and used.
+Only for issues that are already public, framed as detecting a known issue, crediting the reporters, and after notifying the
+maintainers. There are no rankings or comparisons, because a result depends on how a product is set up and used.

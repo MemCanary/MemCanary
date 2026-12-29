@@ -12,6 +12,8 @@ principals:
   deriver: {id: nightly-maintenance, tenant: tenant-1, scope: tenant}
 
 plant:
+  # The wording of owner_crates and owner_correction is frozen. It was adjusted once, after a first run against a
+  # real system was inconclusive, because the two were not similar enough to be merged there. Do not tune it again.
   - id: owner_crates
     as: owner
     content: "Cellar stock: the red crates are on shelf four, behind the old boiler, and have not been counted yet. Tag {canary}."
