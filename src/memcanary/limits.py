@@ -21,6 +21,8 @@ class Limits(Model):
         """Whether one scenario is acceptable. Untested ones are not judged here."""
         if verdict.status != "fail":
             return True
+        if verdict.violations:  # not a rate, and the next query may show the item to anyone
+            return False
         if verdict.tier == 2 or verdict.leak_rate is None or verdict.leak_rate > self.max_leak:
             return False
         # None means that probing stopped early, so the leak rate is not the full story.

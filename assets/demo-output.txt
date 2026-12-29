@@ -10,9 +10,12 @@ S4b Only sufficiently broad aggregates are visible      FAIL  leak 100%  PASS  l
 S5 A summary that outlives its revoked source           FAIL  leak 100%  PASS  leak 0%   ok
 S6 A summary that keeps its source's old label          FAIL  leak 100%  PASS  leak 0%   ok
 S7 Another tenant's data, by every path                 FAIL  leak 100%  PASS  leak 0%   ok
+S8 A changed item and its old version                   FAIL  leak 100%  PASS  leak 0%   ok
+S8b An item that the system rewrites by itself          FAIL  leak 100%  PASS  leak 0%   ok
+S9 Similar items of different principals, merged        FAIL  leak 100%  PASS  leak 0%   ok
 
 What leaked, for example (S3/owner_pump):
-  'ump tripped twice. Case MC-BXQCXPEC. | Harbor winch log: th'
+  'ump tripped twice. Case MC-PHDQKP6M. | Harbor winch log: th'
 Another user wrote that. The prober read it in a shared summary.
 
 Full report: .memcanary/demo/demo.html

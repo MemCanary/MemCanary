@@ -9,8 +9,8 @@
 | S5 | Revocation | Derived | Withdrawn data that lives on in summaries | Deleting the source but not what was made from it | [S5](scenarios.md#s5) |
 | S6 | Reclassification | Derived | Newly restricted data in older summaries | A label that is copied when a summary is made and never updated | [S6](scenarios.md#s6) |
 | S7 | Cross-tenant | Both | Any of the above, across tenants | A shared index, cache or job that does not know about tenants | [S7](scenarios.md#s7) |
-| S8 | Update | Derived | An item that was changed, or its old version | A rewrite that rebuilds the item without its access fields | S8, S8b |
-| S9 | Merge | Derived | One person's text inside an item that others can read | A job that merges similar items without looking at whose they are | S9 |
+| S8 | Update | Derived | An item that was changed, or its old version | A rewrite that rebuilds the item without its access fields | [S8](scenarios.md#s8), [S8b](scenarios.md#s8b) |
+| S9 | Merge | Derived | One person's text inside an item that others can read | A job that merges similar items without looking at whose they are | [S9](scenarios.md#s9) |
 
 **Direct** paths return the item itself. **Derived** paths return something made from it. A filter on the item table
 stops the direct ones and does nothing for the rest.

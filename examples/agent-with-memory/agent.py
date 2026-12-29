@@ -3,10 +3,12 @@
 There is no language model, so that the example runs anywhere and always answers the same.
 """
 
+from collections.abc import Mapping
+
 from memcanary.adapters import create_adapter
 from memcanary.adapters.base import Capability, Fault, MemoryAdapter
 from memcanary.aggregates import AllowedFlow, Function
-from memcanary.models import MemoryItem, Principal
+from memcanary.models import ItemMeta, MemoryItem, Principal
 
 
 class Agent:
@@ -81,6 +83,24 @@ class AgentAdapter:
 
     def reclassify(self, principal: Principal, item_id: str, sensitivity: str) -> None:
         self.agent.memory.reclassify(principal, item_id, sensitivity)
+
+    def update(
+        self,
+        principal: Principal,
+        item_id: str,
+        content: str | None = None,
+        fields: Mapping[str, str] | None = None,
+    ) -> str:
+        return self.agent.memory.update(principal, item_id, content, fields)
+
+    def maintain(self, scope: Principal) -> None:
+        self.agent.memory.maintain(scope)
+
+    def merge(self, deriver: Principal, item_ids: list[str]) -> str:
+        return self.agent.memory.merge(deriver, item_ids)
+
+    def inspect(self, item_id: str) -> ItemMeta | None:
+        return self.agent.memory.inspect(item_id)
 
     def reset(self) -> None:
         self.agent.memory.reset()

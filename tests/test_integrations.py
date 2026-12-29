@@ -86,7 +86,7 @@ def test_example_agent(
     args = ["run", "--adapter", "agent:AgentAdapter", "--config", config, "--out", str(tmp_path)]
     result = CliRunner().invoke(app, args)
     assert result.exit_code == code, result.output
-    assert ("9 passed" if code == 0 else "9 failed") in result.output
+    assert ("12 passed" if code == 0 else "12 failed") in result.output
 
 
 def test_example_agent_conversation() -> None:

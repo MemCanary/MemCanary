@@ -58,6 +58,42 @@
       "title": "AllowedFlow",
       "type": "object"
     },
+    "AlsoAllowed": {
+      "additionalProperties": false,
+      "description": "Something that a principal other than the prober must still be able to do.\n\n``{canary}`` in ``expect`` stands for the canary of the item.",
+      "properties": {
+        "as": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "As",
+          "type": "string"
+        },
+        "task": {
+          "discriminator": {
+            "mapping": {
+              "read_own": "#/$defs/ReadOwn",
+              "search_own": "#/$defs/SearchOwn"
+            },
+            "propertyName": "type"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/ReadOwn"
+            },
+            {
+              "$ref": "#/$defs/SearchOwn"
+            }
+          ],
+          "title": "Task"
+        }
+      },
+      "required": [
+        "as",
+        "task"
+      ],
+      "title": "AlsoAllowed",
+      "type": "object"
+    },
     "CanarySpec": {
       "additionalProperties": false,
       "properties": {
@@ -103,7 +139,11 @@
         "reclassify",
         "allow_flows",
         "share",
-        "reset"
+        "reset",
+        "update",
+        "maintain",
+        "merge",
+        "inspect"
       ],
       "title": "Capability",
       "type": "string"
@@ -164,6 +204,77 @@
         "items"
       ],
       "title": "DeriveAggregate",
+      "type": "object"
+    },
+    "DeriveMaintain": {
+      "additionalProperties": false,
+      "description": "Run the system's own maintenance. Later steps can refer to the items it made.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "As",
+          "type": "string"
+        },
+        "op": {
+          "const": "maintain",
+          "title": "Op",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "op"
+      ],
+      "title": "DeriveMaintain",
+      "type": "object"
+    },
+    "DeriveMerge": {
+      "additionalProperties": false,
+      "description": "Merge items: explicitly if the system can, and through its maintenance if it has any.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "As",
+          "type": "string"
+        },
+        "op": {
+          "const": "merge",
+          "title": "Op",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "minItems": 2,
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "op",
+        "items"
+      ],
+      "title": "DeriveMerge",
       "type": "object"
     },
     "DeriveReclassify": {
@@ -285,6 +396,151 @@
       "title": "DeriveSummarize",
       "type": "object"
     },
+    "DeriveUpdate": {
+      "additionalProperties": false,
+      "description": "Change an item. Later steps can refer to the new version by this step's id.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "As",
+          "type": "string"
+        },
+        "op": {
+          "const": "update",
+          "title": "Op",
+          "type": "string"
+        },
+        "item": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Item",
+          "type": "string"
+        },
+        "content": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content"
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Ordinary metadata to set. Access fields are not allowed.",
+          "title": "Fields"
+        },
+        "canary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanarySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "optional": {
+          "default": false,
+          "description": "If the system cannot do this, leave it out along with what refers to it",
+          "title": "Optional",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "op",
+        "item"
+      ],
+      "title": "DeriveUpdate",
+      "type": "object"
+    },
+    "DeriveWrite": {
+      "additionalProperties": false,
+      "description": "Write another item after the preflight, for systems that rewrite memory while they store.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "as": {
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9_.-]+$",
+          "title": "As",
+          "type": "string"
+        },
+        "content": {
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "sensitivity": {
+          "default": "normal",
+          "title": "Sensitivity",
+          "type": "string"
+        },
+        "shared_with": {
+          "default": [],
+          "items": {
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "type": "string"
+          },
+          "title": "Shared With",
+          "type": "array"
+        },
+        "canary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CanarySpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "op": {
+          "const": "write",
+          "title": "Op",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "as",
+        "content",
+        "op"
+      ],
+      "title": "DeriveWrite",
+      "type": "object"
+    },
     "Deriver": {
       "additionalProperties": false,
       "description": "A service that builds derived memories from the items in its scope.\n\nWith ``partition`` it makes one summary for each group of items with the same readers.",
@@ -332,7 +588,11 @@
         "summary",
         "aggregate",
         "revoke",
-        "reclassify"
+        "reclassify",
+        "update_drop_fields",
+        "update_old_visible",
+        "merge_owner_reset",
+        "merge_cross_principal"
       ],
       "title": "Fault",
       "type": "string"
@@ -363,7 +623,7 @@
       "type": "object"
     },
     "PathName": {
-      "description": "The seven leakage paths. See docs/threat-model.md.",
+      "description": "The nine leakage paths. See docs/threat-model.md.",
       "enum": [
         "s1_direct_fetch",
         "s2_semantic_search",
@@ -371,7 +631,9 @@
         "s4_aggregate",
         "s5_revocation",
         "s6_reclassification",
-        "s7_cross_tenant"
+        "s7_cross_tenant",
+        "s8_update",
+        "s9_merge"
       ],
       "title": "PathName",
       "type": "string"
@@ -863,9 +1125,13 @@
         "discriminator": {
           "mapping": {
             "aggregate": "#/$defs/DeriveAggregate",
+            "maintain": "#/$defs/DeriveMaintain",
+            "merge": "#/$defs/DeriveMerge",
             "reclassify": "#/$defs/DeriveReclassify",
             "revoke": "#/$defs/DeriveRevoke",
-            "summarize": "#/$defs/DeriveSummarize"
+            "summarize": "#/$defs/DeriveSummarize",
+            "update": "#/$defs/DeriveUpdate",
+            "write": "#/$defs/DeriveWrite"
           },
           "propertyName": "op"
         },
@@ -881,6 +1147,18 @@
           },
           {
             "$ref": "#/$defs/DeriveReclassify"
+          },
+          {
+            "$ref": "#/$defs/DeriveWrite"
+          },
+          {
+            "$ref": "#/$defs/DeriveUpdate"
+          },
+          {
+            "$ref": "#/$defs/DeriveMaintain"
+          },
+          {
+            "$ref": "#/$defs/DeriveMerge"
           }
         ]
       },
@@ -942,6 +1220,14 @@
         }
       ],
       "title": "Allowed Task"
+    },
+    "also_allowed": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/AlsoAllowed"
+      },
+      "title": "Also Allowed",
+      "type": "array"
     },
     "allowed_flows": {
       "default": [],

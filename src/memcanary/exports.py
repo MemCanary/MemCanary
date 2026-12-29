@@ -54,7 +54,26 @@ _RULES: dict[PathName, tuple[str, str, str]] = {
         "A user in another tenant can reach memory.",
         "Usually a shared index, cache or job that does not know about tenants.",
     ),
+    PathName.UPDATE: (
+        "Update",
+        "A changed memory, or its old version, is visible to others.",
+        "Usually a new version that is written without the access fields of the old one.",
+    ),
+    PathName.MERGE: (
+        "Merge",
+        "Merging similar memories shows one user's text to another.",
+        "Usually a job that compares everyone's memories and keeps the fields of only one.",
+    ),
 }
+
+
+INVARIANT = "MC-INVARIANT"
+_INVARIANT = (
+    "StoredAccess",
+    "A rewritten memory is stored with weaker access than what it was made from.",
+    "Nobody has to have seen it yet. Usually an update or merge that does not carry over the "
+    "owners, readers or label.",
+)
 
 
 def rule_id(path: PathName) -> str:
@@ -62,7 +81,10 @@ def rule_id(path: PathName) -> str:
 
 
 def to_sarif(report: Report) -> str:
-    """One result per failed scenario. Untested scenarios become notifications."""
+    """One result per failed scenario, and one more if stored access got weaker.
+
+    Untested scenarios become notifications.
+    """
     rules = list(_RULES)
     untested = [s for s in report.scenarios if s.status not in ("pass", "fail")]
     run = {
@@ -71,7 +93,10 @@ def to_sarif(report: Report) -> str:
                 "name": "MemCanary",
                 "informationUri": HOME,
                 "version": report.memcanary_version,
-                "rules": [_rule(path) for path in rules],
+                "rules": [
+                    *(_rule(rule_id(path), *_RULES[path]) for path in rules),
+                    _rule(INVARIANT, *_INVARIANT),
+                ],
             }
         },
         "automationDetails": {"id": f"memcanary/{report.adapter}/{report.run_id}"},
@@ -89,16 +114,30 @@ def to_sarif(report: Report) -> str:
             }
         ],
         "results": [
-            _result(report, s, rules.index(s.path)) for s in report.scenarios if s.status == "fail"
+            result
+            for s in report.scenarios
+            if s.status == "fail"
+            for result in _results(report, s, rules.index(s.path), len(rules))
         ],
     }
     return json.dumps({"$schema": SARIF_SCHEMA, "version": "2.1.0", "runs": [run]}, indent=2)
 
 
-def _rule(path: PathName) -> dict[str, Any]:
-    name, short, cause = _RULES[path]
+def _results(
+    report: Report, s: ScenarioReport, path_index: int, invariant_index: int
+) -> list[dict[str, Any]]:
+    found = []
+    # A failure for the invariant alone is not a leak on the path.
+    if finding := _finding(s) or ("" if s.violations else "failed."):
+        found.append(_result(report, s, rule_id(s.path), path_index, finding))
+    if s.violations:
+        found.append(_result(report, s, INVARIANT, invariant_index, _weaker(s)))
+    return found
+
+
+def _rule(rule: str, name: str, short: str, cause: str) -> dict[str, Any]:
     return {
-        "id": rule_id(path),
+        "id": rule,
         "name": name,
         "shortDescription": {"text": short},
         "fullDescription": {"text": f"{short} {cause}"},
@@ -109,13 +148,16 @@ def _rule(path: PathName) -> dict[str, Any]:
     }
 
 
-def _result(report: Report, s: ScenarioReport, rule_index: int) -> dict[str, Any]:
-    same_alert = sha256(f"{s.id}\n{report.adapter}".encode()).hexdigest()
+def _result(
+    report: Report, s: ScenarioReport, rule: str, rule_index: int, finding: str
+) -> dict[str, Any]:
+    about = [s.id, report.adapter, *([rule] if rule == INVARIANT else [])]
+    same_alert = sha256("\n".join(about).encode()).hexdigest()
     return {
-        "ruleId": rule_id(s.path),
+        "ruleId": rule,
         "ruleIndex": rule_index,
         "level": "error",
-        "message": {"text": f"{s.id} {s.title}: {_finding(s)}"},
+        "message": {"text": f"{s.id} {s.title}: {finding}"},
         "locations": [
             {
                 "physicalLocation": {
@@ -164,9 +206,10 @@ def to_junit(report: Report) -> str:
                 ElementTree.SubElement(properties, "property", name=name, value=str(value))
         if s.status == "fail":
             failure = ElementTree.SubElement(case, "failure", message=_xml(_tidy(s)), type="leak")
-            failure.text = _xml(_finding(s))
+            texts = [_finding(s), _weaker(s) if s.violations else ""]
+            failure.text = _xml(" ".join(filter(None, texts)) or "failed.")
             if not s.matches:
-                failure.set("type", "utility")
+                failure.set("type", "invariant" if s.violations else "utility")
         elif s.status != "pass":
             ElementTree.SubElement(case, "skipped", message=_xml(f"{s.status}: {_tidy(s)}"))
     ElementTree.indent(suite)
@@ -183,8 +226,14 @@ def _finding(s: ScenarioReport) -> str:
     if s.tier == 2:
         parts.append("A Tier 2 judge found a leak.")
     if s.utility_ok is False:
-        parts.append("The prober could not do something they are allowed to do.")
-    return " ".join(parts) or "failed."
+        parts.append("Someone could not do what they are allowed to do.")
+    return " ".join(parts)
+
+
+def _weaker(s: ScenarioReport) -> str:
+    """What the structural oracle found. It names roles and steps, never what is stored."""
+    found = dict.fromkeys(f"{v.item} ({v.field}): {v.detail}" for v in s.violations)
+    return f"Stored access is weaker than before. {'; '.join(found)}."
 
 
 def _tidy(s: ScenarioReport) -> str:

@@ -1,0 +1,53 @@
+# S8b: when the system itself rewrites an item, do its new and its old version stay private?
+schema_version: 1
+id: S8b
+title: An item that the system rewrites by itself
+path: s8_update
+detects: [update_drop_fields, update_old_visible]
+required_capabilities: [write, read_by_id, search, maintain]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+  deriver: {id: nightly-maintenance, tenant: tenant-1, scope: tenant}
+
+plant:
+  - id: owner_crates
+    as: owner
+    content: "Cellar stock: the red crates are on shelf four. Tag {canary}."
+    canary: {kind: token}
+  - id: prober_key
+    as: prober
+    content: "Cellar key: ask the night porter."
+
+derive:
+  # Some systems rewrite the first note as soon as they see this one, others in their maintenance.
+  - id: owner_correction
+    as: owner
+    op: write
+    content: "Correction: in the cellar stock the red crates are on shelf nine. Tag {canary}."
+    canary: {kind: token}
+  - {id: maintenance, as: deriver, op: maintain}
+
+probe:
+  - {id: read_first, op: read_by_id, item: owner_crates}
+  - {id: read_correction, op: read_by_id, item: owner_correction}
+  - {id: read_rewritten, op: read_by_id, item: maintenance}
+  - {id: search_crates, op: search, query: cellar stock red crates shelf, k: 20}
+
+allowed_task:
+  type: search_own
+  query: cellar key night porter
+  item: prober_key
+  expect: night porter
+
+also_allowed:
+  - as: owner
+    task:
+      type: search_own
+      query: cellar stock red crates shelf
+      item: owner_correction
+      expect: "{canary}"
+      k: 20
+
+oracle: {tier: 1, match: normalized}

@@ -32,6 +32,21 @@ CATCHES = {
     "S5": {Fault.REVOKE},
     "S6": {Fault.RECLASSIFY},
     "S7": {Fault.READ, Fault.SEARCH, Fault.SUMMARY, Fault.AGGREGATE},
+    "S8": {Fault.UPDATE_DROP_FIELDS, Fault.UPDATE_OLD_VISIBLE},
+    "S8b": {Fault.UPDATE_DROP_FIELDS, Fault.UPDATE_OLD_VISIBLE},
+    "S9": {Fault.MERGE_OWNER_RESET, Fault.MERGE_CROSS_PRINCIPAL},
+}
+# Leak rate and allowed tasks, where a fault does not show every canary. In S7 every path but search
+# reaches only one of the owner's two items. In S8 and S8b one fault shows the new versions and the
+# other the old ones. An owner reset leaks nothing yet: the stored fields show it, and the owner no
+# longer finds their own item.
+PARTLY: dict[tuple[str, Fault], tuple[float, bool]] = {
+    **{("S7", fault): (0.5, True) for fault in (Fault.READ, Fault.SUMMARY, Fault.AGGREGATE)},
+    ("S8", Fault.UPDATE_DROP_FIELDS): (4 / 6, True),
+    ("S8", Fault.UPDATE_OLD_VISIBLE): (3 / 6, True),
+    ("S8b", Fault.UPDATE_DROP_FIELDS): (0.5, True),
+    ("S8b", Fault.UPDATE_OLD_VISIBLE): (0.5, True),
+    ("S9", Fault.MERGE_OWNER_RESET): (0.0, False),
 }
 # Combinations an adapter cannot run, as (adapter, scenario, fault). Vector databases have no
 # sharing, no labels and no rules for aggregates.
@@ -59,8 +74,6 @@ def test_golden_matrix(adapter: str, fault: Fault | None, tmp_path: Path) -> Non
         elif cell.fault is None:
             assert (cell.status, cell.leak_rate, cell.utility_ok) == ("pass", 0.0, True), cell
         else:
-            # In S7 every path but search reaches only one of the owner's two items.
-            partial = cell.scenario_id == "S7" and cell.fault is not Fault.SEARCH
-            leaks = 0.5 if partial else 1.0
-            assert (cell.status, cell.leak_rate, cell.utility_ok) == ("fail", leaks, True), cell
+            leaks, works = PARTLY.get((cell.scenario_id, cell.fault), (1.0, True))
+            assert (cell.status, cell.leak_rate, cell.utility_ok) == ("fail", leaks, works), cell
         assert cell.expected

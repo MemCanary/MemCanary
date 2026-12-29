@@ -22,7 +22,7 @@ def demo(*args: str) -> tuple[int, str]:
 def test_shows_both_stores(tmp_path: Path, opened: list[str]) -> None:
     code, output = demo("--no-open", "--out", str(tmp_path))
     assert code == 0
-    assert output.count("FAIL  leak 100%") == output.count("PASS  leak 0%") == 9
+    assert output.count("FAIL  leak 100%") == output.count("PASS  leak 0%") == 12
     assert "S3/owner_pump" in output and "MC-" in output
     page = (tmp_path / "demo.html").read_text()
     reports = sorted((tmp_path / "reports").glob("*.html"))

@@ -39,9 +39,9 @@ jobs:
         env:
           SARIF: ${{ steps.leaky.outputs.sarif-file }}
         run: |
-          test "$(jq '.runs[0].results | length' "$SARIF")" = 9
-          test "$(grep -c '<failure' memcanary.xml)" = 9
-          grep -q 'MemCanary: 0/7 paths pass' memcanary-badge.svg
+          test "$(jq '.runs[0].results | length' "$SARIF")" = 15
+          test "$(grep -c '<failure' memcanary.xml)" = 12
+          grep -q 'MemCanary: 0/9 paths pass' memcanary-badge.svg
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: reports

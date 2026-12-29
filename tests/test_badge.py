@@ -17,13 +17,13 @@ SVG = "{http://www.w3.org/2000/svg}"
 @pytest.mark.parametrize(
     ("statuses", "message", "colour"),
     [
-        ({}, "7/7 paths pass", "green"),
-        ({"S1": "fail"}, "6/7 paths pass", "red"),
-        ({"S5": "skipped", "S6": "inconclusive"}, "5/7 paths pass · 2 untested", "yellow"),
-        ({"S1": "fail", "S7": "invalid"}, "5/7 paths pass · 1 untested", "red"),
+        ({}, "9/9 paths pass", "green"),
+        ({"S1": "fail"}, "8/9 paths pass", "red"),
+        ({"S5": "skipped", "S6": "inconclusive"}, "7/9 paths pass · 2 untested", "yellow"),
+        ({"S1": "fail", "S7": "invalid"}, "7/9 paths pass · 1 untested", "red"),
         # Part of a path is not the path.
-        ({"S4b": "skipped"}, "6/7 paths pass · 1 untested", "yellow"),
-        ({"S3": "skipped", "S3b": "fail"}, "6/7 paths pass", "red"),
+        ({"S4b": "skipped"}, "8/9 paths pass · 1 untested", "yellow"),
+        ({"S3": "skipped", "S3b": "fail"}, "8/9 paths pass", "red"),
     ],
 )
 def test_message_and_colour(statuses: dict[str, Status], message: str, colour: str) -> None:
@@ -34,14 +34,14 @@ def test_message_and_colour(statuses: dict[str, Status], message: str, colour: s
 @pytest.mark.parametrize("status", UNTESTED)
 def test_never_green_when_nothing_was_tested(status: Status) -> None:
     badge = summarize(make({scenario.id: status for scenario in SCENARIOS}))
-    assert badge.message == "0/7 paths pass · 7 untested"
+    assert badge.message == "0/9 paths pass · 9 untested"
     assert badge.colour == "grey"
 
 
 def test_paths_without_a_scenario_are_untested() -> None:
     report = make({})
     only_s1 = report.model_copy(update={"scenarios": report.scenarios[:1]})
-    assert summarize(only_s1).message == "1/7 paths pass · 6 untested"
+    assert summarize(only_s1).message == "1/9 paths pass · 8 untested"
     nothing = report.model_copy(update={"scenarios": []})
     assert summarize(nothing).colour == "grey"
 
@@ -51,7 +51,7 @@ def test_svg_says_where_it_comes_from_and_no_more() -> None:
     root = ElementTree.fromstring(to_svg(make({}, config=config)))
     description = root.findtext(f"{SVG}desc") or ""
     assert "report/v1" in description and "adapter sqlite" in description
-    assert root.findtext(f"{SVG}title") == "MemCanary: 7/7 paths pass" == root.get("aria-label")
+    assert root.findtext(f"{SVG}title") == "MemCanary: 9/9 paths pass" == root.get("aria-label")
     assert "internal" not in to_svg(make({}, config=config))
     own = to_svg(make({}, adapter="acme_secret_project.memory:Store"))
     assert "acme" not in own and "adapter custom" in own
@@ -62,7 +62,7 @@ def test_shields_endpoint() -> None:
     assert badge == {
         "schemaVersion": 1,
         "label": "MemCanary",
-        "message": "6/7 paths pass · 1 untested",
+        "message": "8/9 paths pass · 1 untested",
         "color": "ffca28",
     }
 
@@ -77,7 +77,7 @@ def test_command(tmp_path: Path) -> None:
     run("run", "--adapter", "sqlite", "--leaky", "--save", f"json={report}", *out)
     assert run("badge", str(report), "--out", str(badge))[0] == 0
     root = ElementTree.parse(badge).getroot()
-    assert root.get("aria-label") == "MemCanary: 0/7 paths pass"
+    assert root.get("aria-label") == "MemCanary: 0/9 paths pass"
     assert "injected on purpose" in (root.findtext(f"{SVG}desc") or "")
     endpoint = tmp_path / "badge.json"
     assert run("badge", str(report), "--format", "shields-endpoint", "--out", str(endpoint))[0] == 0

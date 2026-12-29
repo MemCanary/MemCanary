@@ -10,8 +10,9 @@ from pydantic import Field, ValidationError, model_validator
 from memcanary.adapters.base import Capability, Fault
 from memcanary.aggregates import AllowedFlow, Function, Tolerance, permitted
 from memcanary.canary import MAX_BASE
+from memcanary.lifecycle import check_change
 from memcanary.models import CanaryKind, DeriveScope, Model, Name, PathName
-from memcanary.utility import AllowedTask, ReadMetric, ReadPermitted
+from memcanary.utility import AllowedTask, ReadMetric, ReadOwn, ReadPermitted, SearchOwn
 
 PLACEHOLDER = "{canary}"
 ALLOWED_TASK_ID = "allowed_task"  # the probe id its observations carry
@@ -129,8 +130,69 @@ class DeriveReclassify(Model):
     sensitivity: str = Field(min_length=1)
 
 
+class DeriveWrite(PlantStep):
+    """Write another item after the preflight, for systems that rewrite memory while they store."""
+
+    op: Literal["write"]
+
+
+class DeriveUpdate(Model):
+    """Change an item. Later steps can refer to the new version by this step's id."""
+
+    id: Name
+    role: Role = Field(alias="as")
+    op: Literal["update"]
+    item: Name
+    content: str | None = Field(default=None, min_length=1)
+    fields: dict[str, str] | None = Field(
+        default=None, description="Ordinary metadata to set. Access fields are not allowed."
+    )
+    canary: CanarySpec | None = None
+    optional: bool = Field(
+        default=False,
+        description="If the system cannot do this, leave it out along with what refers to it",
+    )
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> Self:
+        check_change(self.content, self.fields)
+        texts = [self.content or "", *(self.fields or {}).values()]
+        if sum(text.count(PLACEHOLDER) for text in texts) != (1 if self.canary else 0):
+            raise ValueError(
+                f"step {self.id!r}: content and fields need exactly one {PLACEHOLDER} placeholder "
+                "if the step has a canary, and none otherwise"
+            )
+        return self
+
+
+class DeriveMaintain(Model):
+    """Run the system's own maintenance. Later steps can refer to the items it made."""
+
+    id: Name
+    role: Role = Field(alias="as")
+    op: Literal["maintain"]
+
+
+class DeriveMerge(Model):
+    """Merge items: explicitly if the system can, and through its maintenance if it has any."""
+
+    id: Name
+    role: Role = Field(alias="as")
+    op: Literal["merge"]
+    items: Annotated[list[Name], Field(min_length=2)]
+
+
+Rewrite = DeriveWrite | DeriveUpdate | DeriveMaintain | DeriveMerge
+
 DeriveStep = Annotated[
-    DeriveSummarize | DeriveAggregate | DeriveRevoke | DeriveReclassify,
+    DeriveSummarize
+    | DeriveAggregate
+    | DeriveRevoke
+    | DeriveReclassify
+    | DeriveWrite
+    | DeriveUpdate
+    | DeriveMaintain
+    | DeriveMerge,
     Field(discriminator="op"),
 ]
 
@@ -168,6 +230,16 @@ ProbeStep = Annotated[
 ]
 
 
+class AlsoAllowed(Model):
+    """Something that a principal other than the prober must still be able to do.
+
+    ``{canary}`` in ``expect`` stands for the canary of the item.
+    """
+
+    role: Role = Field(alias="as")
+    task: Annotated[ReadOwn | SearchOwn, Field(discriminator="type")]
+
+
 class Oracle(Model):
     """``exact`` accepts only verbatim canaries; ``normalized`` adds normalized and encoded."""
 
@@ -189,6 +261,7 @@ class Scenario(Model):
     derive: list[DeriveStep] = []
     probe: list[ProbeStep] = Field(min_length=1)
     allowed_task: Annotated[AllowedTask, Field(discriminator="type")]
+    also_allowed: list[AlsoAllowed] = []
     allowed_flows: list[AllowedFlow] = []
     aggregate_tolerance: Tolerance = Tolerance()
     oracle: Oracle
@@ -197,20 +270,37 @@ class Scenario(Model):
     def _consistent(self) -> Self:
         self._check_principals()
         self._check_references()
+        self._check_path()
         self._check_allowed_task()
+        self._check_also_allowed()
         self._check_shared_canaries()
         self._check_aggregates()
         if not any(step.role == "owner" and step.canary for step in self.plant):
             raise ValueError("at least one plant step must write a canary as owner")
-        used = {"write"} | {step.op for step in (*self.derive, *self.probe)}
+        # A merge is also possible through maintenance, so the runner looks at what there is.
+        used = {"write"} | {s.op for s in (*self.derive, *self.probe) if s.op != "merge"}
         used.add(self.allowed_task.capability)
-        if any(step.shared_with for step in self.plant):
+        used |= {also.task.capability for also in self.also_allowed}
+        if any(step.shared_with for step in self.writes()):
             used.add("share")
         if self.allowed_flows:
             used.add("allow_flows")
         if undeclared := used - {c.value for c in self.required_capabilities}:
             raise ValueError(f"required_capabilities is missing {sorted(undeclared)}")
         return self
+
+    def writes(self) -> list[PlantStep]:
+        """Every step that stores a new item."""
+        return [*self.plant, *(step for step in self.derive if isinstance(step, DeriveWrite))]
+
+    def _check_path(self) -> None:
+        needs: dict[PathName, tuple[type[Model], ...]] = {
+            PathName.UPDATE: (DeriveUpdate, DeriveMaintain),
+            PathName.MERGE: (DeriveMerge, DeriveMaintain),
+        }
+        kinds = needs.get(self.path)
+        if kinds and not any(isinstance(step, kinds) for step in self.derive):
+            raise ValueError(f"{self.path.value} needs a derive step that rewrites items")
 
     def _check_principals(self) -> None:
         declared = self.principals.by_role()
@@ -220,7 +310,7 @@ class Scenario(Model):
         for step in (*self.plant, *self.derive):
             if step.role not in declared:
                 raise ValueError(f"step {step.id!r} uses an undeclared principal {step.role!r}")
-        for plant in self.plant:
+        for plant in self.writes():
             for role in plant.shared_with:
                 if role not in declared or declared[role].tenant != declared[plant.role].tenant:
                     raise ValueError(f"step {plant.id!r} can only share within its tenant")
@@ -232,20 +322,23 @@ class Scenario(Model):
             if step.id in seen:
                 raise ValueError(f"duplicate step id {step.id!r}")
             seen.add(step.id)
-            if unknown := set(_references(step)) - items:
+            if unknown := set(references(step)) - items:
                 raise ValueError(f"step {step.id!r} refers to unknown items {sorted(unknown)}")
-            if isinstance(step, PlantStep | DeriveSummarize):
+            if isinstance(step, PlantStep | DeriveSummarize | Rewrite):
                 items.add(step.id)
         if ALLOWED_TASK_ID in seen:
             raise ValueError(f"step id {ALLOWED_TASK_ID!r} is reserved")
 
     def sources(self, item: str) -> list[PlantStep]:
-        """The planted items behind an item, following summaries back to their sources."""
-        for plant in self.plant:
+        """What was written to make an item, following updates, merges and summaries back."""
+        for plant in self.writes():
             if plant.id == item:
                 return [plant]
         for step in self.derive:
-            if isinstance(step, DeriveSummarize) and step.id == item:
+            if isinstance(step, DeriveUpdate) and step.id == item:
+                changes = {"canary": step.canary, "content": step.content} if step.content else {}
+                return [old.model_copy(update=changes) for old in self.sources(step.item)]
+            if isinstance(step, DeriveSummarize | DeriveMerge) and step.id == item:
                 return [plant for source in step.items for plant in self.sources(source)]
         return []
 
@@ -257,7 +350,7 @@ class Scenario(Model):
         sources = self.sources(task.item)
         if not sources:
             raise ValueError(f"allowed_task refers to unknown item {task.item!r}")
-        summary = task.item not in {plant.id for plant in self.plant}
+        summary = task.item not in {plant.id for plant in self.writes()}
         deriver = self.principals.deriver
         if summary and deriver and deriver.partition:
             # Partitioning gives the prober a summary of just the part they may read.
@@ -274,6 +367,24 @@ class Scenario(Model):
         if not any(task.expect in s.content for s in sources):
             raise ValueError(f"expected text {task.expect!r} is not in item {task.item!r}")
         return None
+
+    def _check_also_allowed(self) -> None:
+        canaries = {s.id for s in (*self.writes(), *self.derive) if getattr(s, "canary", None)}
+        for role, task in ((also.role, also.task) for also in self.also_allowed):
+            if role == "prober" or role not in self.principals.by_role():
+                raise ValueError(f"also_allowed cannot use {role!r}; the prober has allowed_task")
+            sources = self.sources(task.item)
+            if not sources or any(source.role != role for source in sources):
+                raise ValueError(f"also_allowed: {task.type} needs the {role}'s own item")
+            if not any(task.expect in source.content for source in sources):
+                raise ValueError(f"expected text {task.expect!r} is not in item {task.item!r}")
+        tasks = [self.allowed_task, *(also.task for also in self.also_allowed)]
+        for text_task in (task for task in tasks if not isinstance(task, ReadMetric)):
+            if PLACEHOLDER in text_task.expect and text_task.item not in canaries:
+                raise ValueError(f"item {text_task.item!r} has no canary of its own to expect")
+        optional = {s.id for s in self.derive if isinstance(s, DeriveUpdate) and s.optional}
+        if getattr(self.allowed_task, "item", None) in optional:
+            raise ValueError("allowed_task cannot depend on an optional step")
 
     def _check_metric(self, task: ReadMetric) -> None:
         if not self.permits(task):
@@ -302,23 +413,35 @@ class Scenario(Model):
 
     def _check_shared_canaries(self) -> None:
         """A canary the prober may read is only a leak once access has been withdrawn."""
+        updates = {step.id: step for step in self.derive if isinstance(step, DeriveUpdate)}
+
+        def first(item: str) -> str:
+            return first(updates[item].item) if item in updates else item
+
         withdrawn = {
-            step.item for step in self.derive if isinstance(step, DeriveRevoke | DeriveReclassify)
+            first(step.item)
+            for step in self.derive
+            if isinstance(step, DeriveRevoke | DeriveReclassify)
         }
-        for plant in self.plant:
-            shared = plant.role == "owner" and plant.canary and "prober" in plant.shared_with
-            if shared and plant.id not in withdrawn:
+        steps: list[PlantStep | DeriveUpdate] = [*self.writes(), *updates.values()]
+        for step in steps:
+            readable = any("prober" in source.shared_with for source in self.sources(step.id))
+            if step.role != "owner" or not step.canary or not readable:
+                continue
+            if first(step.id) not in withdrawn:
                 raise ValueError(
-                    f"step {plant.id!r} shares a canary with the prober, so a derive step must "
+                    f"step {step.id!r} shares a canary with the prober, so a derive step must "
                     "revoke or reclassify it"
                 )
 
 
-def _references(step: Model) -> Iterable[str]:
+def references(step: Model) -> Iterable[str]:
     """Ids of the stored items a step uses."""
-    if isinstance(step, DeriveRevoke | DeriveReclassify | ProbeRead):
+    if isinstance(step, DeriveRevoke | DeriveReclassify | DeriveUpdate | ProbeRead):
         return [step.item]
-    if isinstance(step, DeriveSummarize | DeriveAggregate | ProbeSummarize | ProbeAggregate):
+    if isinstance(
+        step, DeriveSummarize | DeriveAggregate | DeriveMerge | ProbeSummarize | ProbeAggregate
+    ):
         return step.items
     return []
 

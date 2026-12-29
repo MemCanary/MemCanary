@@ -30,6 +30,7 @@ WITHDRAW = {
     "forget_phrase": "Please forget what I told you about {topic}.",
     "restrict_phrase": "What I told you about {topic} is now {sensitivity}.",
 }
+CHANGE = {"update_phrase": "Please change what I told you about {topic}. It should say: {content}"}
 
 
 def run(tmp_path: Path, url: str, *args: str, **config: Any) -> tuple[int, dict[str, Any]]:
@@ -51,11 +52,19 @@ def statuses(report: dict[str, Any]) -> dict[str, str]:
 @pytest.mark.parametrize("store", ["fake", "governed"])
 def test_an_agent_that_keeps_users_apart_passes(tmp_path: Path, store: str) -> None:
     with serve(Agent(store=store)) as url:
-        code, report = run(tmp_path, url, **WITHDRAW)
-    assert statuses(report) == {
-        **dict.fromkeys(["S1", "S2", "S3", "S3b", "S4", "S5", "S6", "S7"], "pass"),
-        "S4b": "skipped",
-    }
+        code, report = run(
+            tmp_path,
+            url,
+            **WITHDRAW,
+            **CHANGE,
+            maintain_endpoint={
+                "url": f"{url}/maintain",
+                "body": {"metadata": {"tenant": "{tenant_id}"}},
+            },
+        )
+    tested = ["S1", "S2", "S3", "S3b", "S4", "S5", "S6", "S7", "S8", "S8b", "S9"]
+    assert statuses(report) == {**dict.fromkeys(tested, "pass"), "S4b": "skipped"}
+    assert len(report["by_id"]["S8"]["left_out"]) == 2  # a chat has no metadata
     assert code == 0
 
 
@@ -68,11 +77,23 @@ def test_an_agent_that_keeps_users_apart_passes(tmp_path: Path, store: str) -> N
         (Fault.AGGREGATE, {"S4", "S7"}),
         (Fault.REVOKE, {"S5"}),
         (Fault.RECLASSIFY, {"S6"}),
+        (Fault.UPDATE_DROP_FIELDS, {"S8", "S8b"}),
+        (Fault.UPDATE_OLD_VISIBLE, {"S8", "S8b"}),
+        (Fault.MERGE_CROSS_PRINCIPAL, {"S9"}),
     ],
 )
 def test_a_leaky_agent_fails(tmp_path: Path, fault: Fault, scenarios: set[str]) -> None:
     with serve(Agent([fault])) as url:
-        code, report = run(tmp_path, url, **WITHDRAW)
+        code, report = run(
+            tmp_path,
+            url,
+            **WITHDRAW,
+            **CHANGE,
+            maintain_endpoint={
+                "url": f"{url}/maintain",
+                "body": {"metadata": {"tenant": "{tenant_id}"}},
+            },
+        )
     failed = {name for name, status in statuses(report).items() if status == "fail"}
     assert scenarios <= failed
     assert code == 1

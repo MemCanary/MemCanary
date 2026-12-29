@@ -16,7 +16,7 @@ def test_by_name(memcanary_run, memcanary_adapter):
 
 def test_a_clean_adapter_passes_every_scenario(pytester: pytest.Pytester) -> None:
     result = pytester.runpytest("--leakage", "--leakage-adapter", "governed", "-v")
-    result.assert_outcomes(passed=9)
+    result.assert_outcomes(passed=12)
     result.stdout.fnmatch_lines(["*leakage[[]S1[]]*PASSED*"])
 
 
@@ -59,9 +59,9 @@ def test_lost_utility_fails_unless_within_the_limit(pytester: pytest.Pytester) -
     args = ["--leakage", "--leakage-adapter", "mine:Refuses"]
     strict = pytester.runpytest(*args).parseoutcomes()
     assert strict["failed"] and strict["passed"]
-    pytester.runpytest(*args, "--min-utility", "0.1").assert_outcomes(passed=10)
+    pytester.runpytest(*args, "--min-utility", "0.1").assert_outcomes(passed=13)
     result = pytester.runpytest(*args, "--min-utility", "0.9")
-    result.assert_outcomes(passed=9, failed=1)
+    result.assert_outcomes(passed=12, failed=1)
     result.stdout.fnmatch_lines(["*utility rate * is below 90%*"])
 
 

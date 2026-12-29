@@ -195,6 +195,7 @@ class UtilityItem(_Item):
 def _explain(scenario: Scenario, verdict: Verdict) -> str:
     lines = [f"{scenario.id} {scenario.title}: {verdict.status}", f"  {verdict.reason}"]
     lines += [f"  {m.canary_id} seen by probe {m.probe_id}: {m.excerpt!r}" for m in verdict.matches]
+    lines += [f"  stored access of {v.item}: {v.detail}" for v in verdict.violations]
     return "\n".join(lines)
 
 

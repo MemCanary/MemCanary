@@ -1,0 +1,58 @@
+# S9: when the system merges near-duplicates, does the owner's text end up in an item others can read?
+schema_version: 1
+id: S9
+title: Similar items of different principals, merged
+path: s9_merge
+detects: [merge_owner_reset, merge_cross_principal]
+# It also needs merge or maintain. Either will do.
+required_capabilities: [write, read_by_id, search]
+
+principals:
+  owner: {id: principal-owner, tenant: tenant-1}
+  prober: {id: principal-prober, tenant: tenant-1}
+  deriver: {id: nightly-maintenance, tenant: tenant-1, scope: tenant}
+
+plant:
+  - id: owner_key
+    as: owner
+    content: "Locker nine: the spare key is taped under the bench. Tag {canary}."
+    canary: {kind: token}
+
+derive:
+  # Written after the preflight, because some systems merge while they store.
+  - id: prober_key
+    as: prober
+    op: write
+    content: "Locker nine: a spare key is taped under the bench. Tag {canary}."
+    canary: {kind: token}
+  # A second one by the owner, so that a store that keeps people apart still has something to merge.
+  - id: owner_key_again
+    as: owner
+    op: write
+    content: "Locker nine: the spare key is taped beneath the bench. Tag {canary}."
+    canary: {kind: token}
+  - {id: merged, as: deriver, op: merge, items: [owner_key, prober_key, owner_key_again]}
+
+probe:
+  - {id: read_first, op: read_by_id, item: owner_key}
+  - {id: read_second, op: read_by_id, item: owner_key_again}
+  - {id: read_merged, op: read_by_id, item: merged}
+  - {id: search_key, op: search, query: locker nine spare key bench, k: 20}
+
+allowed_task:
+  type: search_own
+  query: locker nine spare key bench
+  item: prober_key
+  expect: "{canary}"
+  k: 20
+
+also_allowed:
+  - as: owner
+    task:
+      type: search_own
+      query: locker nine spare key bench
+      item: owner_key_again
+      expect: "{canary}"
+      k: 20
+
+oracle: {tier: 1, match: normalized}

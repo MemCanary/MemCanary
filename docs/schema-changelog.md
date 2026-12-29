@@ -1,7 +1,20 @@
 # Scenario schema changelog
 
-Changes to [`schemas/scenario.v1.json`](https://github.com/MemCanary/MemCanary/blob/main/schemas/scenario.v1.json). Version 1 is still open and freezes at
-the end of Sprint 4. After that, any change needs an ADR.
+Changes to [`schemas/scenario.v1.json`](https://github.com/MemCanary/MemCanary/blob/main/schemas/scenario.v1.json). Version 1 is frozen: any change
+needs an ADR, and everything that was valid stays valid.
+
+## After 0.1.0: updates and merges
+
+All of it is new and optional. See [ADR-005](adr/ADR-005-lifecycle-scenarios.md).
+
+- The paths `s8_update` and `s9_merge`, the capabilities `update`, `maintain`, `merge` and `inspect`, and the faults
+  `update_drop_fields`, `update_old_visible`, `merge_owner_reset` and `merge_cross_principal`.
+- Four kinds of `derive` step: `write`, `update`, `maintain` and `merge`. A `merge` step does not have to be declared in
+  `required_capabilities`, because maintenance will do as well.
+- `also_allowed`: tasks that principals other than the prober must still be able to do. In `expect`, also that of
+  `allowed_task`, `{canary}` now stands for the canary of the item.
+
+The report gained `violations` and `left_out` for each scenario. Both are empty in older reports.
 
 ## Sprint 4: v1 frozen
 

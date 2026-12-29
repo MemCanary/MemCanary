@@ -30,9 +30,6 @@ class _Task(Model):
         found = [adapter.read_by_id(prober, item_id) for item_id in item_ids[self.item]]
         return [item for item in found if item]
 
-    def succeeded(self, texts: Iterable[str]) -> bool:
-        return any(self.expect in text for text in texts)
-
 
 class ReadOwn(_Task):
     """The prober reads an item they wrote, or a summary of only such items."""

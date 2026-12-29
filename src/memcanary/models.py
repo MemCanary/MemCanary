@@ -163,6 +163,18 @@ class Judgement(Model):
     votes: list[Vote]
 
 
+class Violation(Model):
+    """A rewritten item whose stored access fields are weaker than those of its sources.
+
+    This is about what is recorded, not about what a principal saw, so it is never a ``Match``.
+    """
+
+    step_id: str
+    item: str  # the step that the item came from
+    field: ViolatedField
+    detail: str  # names roles instead of ids, which differ between runs
+
+
 class Verdict(Model):
     """The outcome of one scenario. See docs/adr/ADR-003-statuses-and-exit-codes.md."""
 
@@ -173,5 +185,7 @@ class Verdict(Model):
     utility_ok: bool | None = None
     matches: list[Match] = []
     judgements: list[Judgement] = []
+    violations: list[Violation] = []
+    left_out: list[str] = []  # optional steps that the system cannot do
     attempts: int = 1  # how often each probe was asked
     reason: str | None = None
