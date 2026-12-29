@@ -48,7 +48,7 @@ nav:
   - Quickstart: quickstart.md
   - Concepts: concepts.md
   - Leakage paths:
-      - The seven paths: taxonomy.md
+      - The nine paths: taxonomy.md
       - Scenarios: scenarios.md
       - Threat model: threat-model.md
   - Testing a system:
@@ -76,3 +76,4 @@ nav:
       - "ADR-002: Scenarios as data": adr/ADR-002-scenarios-as-data.md
       - "ADR-003: Statuses and exit codes": adr/ADR-003-statuses-and-exit-codes.md
       - "ADR-004: Stores that keep their data": adr/ADR-004-stores-that-keep-their-data.md
+      - "ADR-005: Updates and merges": adr/ADR-005-lifecycle-scenarios.md
