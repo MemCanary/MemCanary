@@ -1,4 +1,4 @@
-# Detecting a known issue with MemCanary: a shared LlamaIndex memory block
+# Detecting a known issue with MemCanary: the search scenario (S2) catches a shared LlamaIndex memory block
 
 This page shows how MemCanary reports an issue that was already public. MemCanary did not discover it.
 [sanjayrohith](https://github.com/sanjayrohith) found it, explained the cause and reported it as

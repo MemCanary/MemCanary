@@ -68,7 +68,7 @@ nav:
   - Governed server: governed-server.md
   - Baseline results: findings/baselines.md
   - Case studies:
-      - A shared memory block: case-studies/shared-memory-block.md
+      - "Search (S2): a shared memory block": case-studies/shared-memory-block.md
   - Project:
       - Roadmap: roadmap.md
       - FAQ: faq.md
