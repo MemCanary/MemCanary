@@ -36,7 +36,10 @@ prober is allowed to do.
 - The [governed store](../governed-server.md) passes without refusing the allowed tasks.
 
 It does not show how often leaks happen in practice. The leaks were put there on purpose, and the
-scenarios were written together with these stores. We do not publish results for other products.
+scenarios were written together with these stores.
+
+We publish results about third-party software only for issues that are already public, framed as
+detecting a known issue, crediting the reporters, and after notifying the maintainers.
 
 ## Reproduce it
 

@@ -17,7 +17,8 @@ decisions behind the design.
 - Core runtime dependencies are Typer, Pydantic v2, PyYAML and numpy. These are allowed
   only behind extras: `fastembed` (`embed`), `mcp`, `httpx` (`http`), `chromadb` (`chroma`), `qdrant-client`
   (`qdrant`), `psycopg` and `pgvector` (`pgvector`), `llama-index-core` (`llamaindex`), `letta-client` (`letta`), `cognee`, `langgraph`, `mem0ai` (`mem0`) and `zep-cloud` (`zep`).
-- Never publish results for third-party products in docs, README or findings.
+- We publish results about third-party software only for issues that are already public, framed as detecting a known
+  issue, crediting the reporters, and after notifying the maintainers.
 
 ## Workflow
 

@@ -101,7 +101,8 @@ MEMCANARY_TEST_ZEP=1 ZEP_API_KEY=... uv run pytest --no-cov tests/conformance -k
 ```
 
 These adapters test how a store is *used*. A result says something about one configuration and not about the product,
-so this project does not publish results for third-party products.
+so there are no product comparisons here. We publish results about third-party software only for issues that are already
+public, framed as detecting a known issue, crediting the reporters, and after notifying the maintainers.
 
 ## Summarizers
 
